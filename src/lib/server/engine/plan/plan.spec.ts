@@ -85,13 +85,13 @@ describe('generated plan', () => {
 		expect(on(5, 'run')).toHaveLength(1);
 		expect(on(0, 'run')[0].type).toBe('long');
 		expect(on(2, 'leisure')[0].type).toBe('tennis');
-		expect(on(4, 'strength')[0].type).toBe('legs');
-		expect(on(2, 'strength')[0].type).toBe('push');
-		expect(on(6, 'strength')[0].type).toBe('pull');
+		expect(on(4, 'strength')[0].type).toBe('full-legs');
+		expect(on(2, 'strength')[0].type).toBe('full-push');
+		expect(on(6, 'strength')[0].type).toBe('full-pull');
 	});
 
 	it('keeps legs at least 48 hours before every long run and quality session', () => {
-		const legs = sessions.filter((s) => s.type === 'legs');
+		const legs = sessions.filter((s) => s.type === 'legs' || s.type === 'full-legs');
 		const hard = sessions.filter((s) => s.key);
 		for (const l of legs) {
 			for (const h of hard) {
@@ -116,7 +116,9 @@ describe('generated plan', () => {
 		}).sessions;
 		expect(sat.filter((s) => s.type === 'long').every((s) => dow(s.date) === 6)).toBe(true);
 		expect(
-			sat.filter((s) => s.type === 'upper' || s.type === 'pull').every((s) => dow(s.date) === 0)
+			sat
+				.filter((s) => s.type === 'upper' || s.type === 'full-pull')
+				.every((s) => dow(s.date) === 0)
 		).toBe(true);
 	});
 
@@ -135,6 +137,27 @@ describe('generated plan', () => {
 
 	it('has no strength in the last two taper weeks', () => {
 		expect(sessions.some((s) => s.kind === 'strength' && s.date >= '2027-03-29')).toBe(false);
+	});
+});
+
+describe('difficulty', () => {
+	const titles = (difficulty: number) =>
+		generatePlan({ ...input, prefs: { ...DEFAULT_PREFS, difficulty } })
+			.sessions.filter((s) => s.phase === 'build' && s.type === 'quality')
+			.map((s) => s.title);
+
+	it('starts the quality ladders further along on harder settings', () => {
+		expect(titles(0)[0]).toBe('Threshold 3 × 8 min');
+		expect(titles(1)[0]).toBe('Threshold 4 × 8 min');
+		expect(titles(-1)[0]).toBe('Threshold 3 × 8 min');
+	});
+
+	it('keeps recovery weeks easy at every level', () => {
+		const rec = (difficulty: number) =>
+			generatePlan({ ...input, prefs: { ...DEFAULT_PREFS, difficulty } }).sessions.find(
+				(s) => s.phase === 'build' && s.type === 'quality' && s.title.includes('easy week')
+			)?.title;
+		expect(rec(2)).toBe(rec(0));
 	});
 });
 
@@ -176,10 +199,65 @@ describe('strength', () => {
 		expect(count(9)).toBe(2);
 	});
 
+	it('makes the base phase three full-body sessions of about 45 minutes', () => {
+		const base = sessions.filter(
+			(s) => s.phase === 'base' && s.kind === 'strength' && !s.title.includes('light week')
+		);
+		expect(new Set(base.map((s) => s.type))).toEqual(
+			new Set(['full-push', 'full-legs', 'full-pull'])
+		);
+		for (const s of base) {
+			const m = (s.details as { minutes: number }).minutes;
+			expect(m).toBeGreaterThanOrEqual(40);
+			expect(m).toBeLessThanOrEqual(50);
+		}
+	});
+
+	it('alternates two base versions, each opening with a whole-body lift or complex', () => {
+		const week = (n: number) =>
+			sessions
+				.filter((s) => s.week === n && s.kind === 'strength')
+				.map((s) => (s.details as { exercises: { key: string }[] }).exercises.map((e) => e.key));
+		expect(week(3)).not.toEqual(week(4)); // A then B
+		expect(week(3)).toEqual(week(5)); // and back to A
+		const openers = new Set([
+			'turkish-getup',
+			'kb-clean-press',
+			'complex-upper',
+			'kb-swing',
+			'kb-snatch',
+			'pullup-negative'
+		]);
+		for (const v of [0, 1])
+			for (const type of ['full-push', 'full-legs', 'full-pull'] as const)
+				expect(
+					openers.has(
+						strengthSession(type, 'base', {}, false, undefined, v)!.details.exercises[0].key
+					)
+				).toBe(true);
+	});
+
+	it('starts complexes at your press weight until you set their own', () => {
+		const s = strengthSession('full-legs', 'base', { 'kb-press': 20 }, false, undefined, 0)!;
+		expect(s.details.exercises.find((e) => e.key === 'complex-legs')!.kg).toBe(20);
+		const own = strengthSession(
+			'full-legs',
+			'base',
+			{ 'kb-press': 20, 'complex-legs': 16 },
+			false,
+			undefined,
+			0
+		)!;
+		expect(own.details.exercises.find((e) => e.key === 'complex-legs')!.kg).toBe(16);
+	});
+
 	it('explains every focus and knows every exercise', () => {
 		for (const phase of ['base', 'build', 'peak'] as const) {
-			for (const type of ['legs', 'upper'] as const) {
-				for (const e of strengthSession(type, phase, {}, false)!.details.exercises) {
+			for (const type of ['legs', 'upper', 'full-legs', 'full-push', 'full-pull'] as const) {
+				const both = [0, 1].flatMap(
+					(v) => strengthSession(type, phase, {}, false, undefined, v)?.details.exercises ?? []
+				);
+				for (const e of both) {
 					expect(EXERCISES[e.key]).toBeDefined();
 					expect(FOCUS_INFO[e.focus].tip.length).toBeGreaterThan(10);
 				}
@@ -230,6 +308,33 @@ describe('matching', () => {
 		expect(m.get(1)?.id).toBe('a');
 		expect(m.get(2)?.id).toBe('b'); // ran the quality session a day late
 		expect(m.get(3)?.id).toBe('c');
+	});
+
+	it("doesn't let a run recorded in two parts tick off a second session", () => {
+		const items = [
+			item(1, '2026-12-11', 'run', { km: 4 }),
+			item(2, '2026-12-12', 'run', { km: 7, key: true, type: 'quality' })
+		];
+		const acts = [
+			{
+				...act('a', '2026-12-11', 'Run', 1.8),
+				startDateLocal: '2026-12-11T12:26:58',
+				movingTime: 600
+			},
+			{
+				...act('b', '2026-12-11', 'Run', 4.6),
+				startDateLocal: '2026-12-11T12:40:07',
+				movingTime: 1610
+			}
+		];
+		const m = matchActivities(items, acts);
+		expect(m.get(1)?.id).toBe('b');
+		expect(m.has(2)).toBe(false);
+	});
+
+	it('never matches an activity you unlinked from a session', () => {
+		const items = [item(1, '2026-11-09', 'run', { km: 8, unmatched: ['a'] })];
+		expect(matchActivities(items, [act('a', '2026-11-09', 'Run', 8)]).has(1)).toBe(false);
 	});
 
 	it('gives statuses and a week summary', () => {

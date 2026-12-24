@@ -20,14 +20,37 @@ import {
 	type RunDetails,
 	type WeekTarget
 } from './runs';
-import { gtg, strengthSession, type GtgDetails, type StrengthDetails } from './strength';
+import {
+	type StrengthType,
+	gtg,
+	strengthSession,
+	type GtgDetails,
+	type StrengthDetails
+} from './strength';
 
 export interface PlanPrefs {
 	longRunDay: 'sat' | 'sun';
 	optionalExtraRun: boolean;
+	/** -1 easier, 0 standard, 1 harder, 2 much harder */
+	difficulty?: number;
 }
 
-export const DEFAULT_PREFS: PlanPrefs = { longRunDay: 'sun', optionalExtraRun: true };
+export const DEFAULT_PREFS: PlanPrefs = {
+	longRunDay: 'sun',
+	optionalExtraRun: true,
+	difficulty: 0
+};
+
+export const DIFFICULTY = [
+	{ value: -1, label: 'Easier' },
+	{ value: 0, label: 'Standard' },
+	{ value: 1, label: 'Harder' },
+	{ value: 2, label: 'Much harder' }
+] as const;
+
+/** Clamp a stored difficulty to the supported levels. */
+export const difficultyLevel = (prefs: Partial<PlanPrefs> | null | undefined) =>
+	Math.max(-1, Math.min(2, Math.round(prefs?.difficulty ?? 0)));
 
 export interface LeisureDetails {
 	kind: 'leisure';
@@ -69,9 +92,13 @@ export interface PlanInput {
 export const TESTS = {
 	legs: ['kb-swings-5min', 'pistol-squat'],
 	upper: ['pullups-max', 'pushups-max', 'plank'],
-	push: ['pushups-max', 'plank'],
-	pull: ['pullups-max']
+	'full-legs': ['kb-swings-5min', 'pistol-squat'],
+	'full-push': ['pushups-max', 'plank'],
+	'full-pull': ['pullups-max']
 };
+
+/** Base strength alternates two versions: odd plan weeks get A, even weeks B. */
+export const baseVariant = (week: number) => (week + 1) % 2;
 
 export function planWeeks(phases: Phase[]) {
 	return phases.flatMap((p) =>
@@ -113,7 +140,12 @@ export function generatePlan(input: PlanInput): {
 		};
 
 		// Runs
-		const quality = qualitySession(t, input.paces);
+		// harder plans start each quality ladder further along (recovery weeks stay easy)
+		const level = difficultyLevel(input.prefs);
+		const quality = qualitySession(
+			t.recovery ? t : { ...t, stepInPhase: Math.max(0, t.stepInPhase + level) },
+			input.paces
+		);
 		const long = longRun(t, input.paces, input.raceKm);
 		const restKm = Math.max(0, t.km - quality.details.km - (t.raceWeek ? 0 : long.details.km));
 		const monKm = t.raceWeek ? 6 : Math.min(14, Math.max(5, restKm * 0.55));
@@ -190,62 +222,40 @@ export function generatePlan(input: PlanInput): {
 			details: { kind: 'leisure', note: 'Leisure; not part of the training load rules.' }
 		});
 
-		// Strength: legs Thursday (≥ 48 h before the long run), upper on the free weekend day
+		// Strength. Base: full body Tue (push focus), Thu (heavy legs), Sat (pull focus).
+		// Later phases: legs Thursday and upper body on the free weekend day.
+		// Heavy legs stay ≥ 48 h before the Wednesday and weekend key runs.
 		const firstTaperWeek = t.phase === 'taper' && t.taperLeft === taperWeeks;
-		const legs = strengthSession(
-			'legs',
-			t.phase,
-			input.weights,
-			t.recovery,
-			w.test ? TESTS.legs : undefined
-		);
-		if (legs)
-			add(3, {
-				kind: 'strength',
-				type: 'legs',
-				title: legs.title,
-				optional: false,
-				key: false,
-				details: legs.details
-			});
-		if (t.phase === 'base') {
-			for (const [type, offset] of [
-				['push', 1],
-				['pull', freeWeekendOffset]
-			] as const) {
-				const s = strengthSession(
-					type,
-					'base',
-					input.weights,
-					t.recovery,
-					w.test ? TESTS[type] : undefined
-				);
-				if (s)
-					add(offset, {
-						kind: 'strength',
-						type,
-						title: s.title,
-						optional: false,
-						key: false,
-						details: s.details
-					});
-			}
-		} else if (t.phase !== 'taper' || firstTaperWeek) {
-			const upper = strengthSession(
-				'upper',
+		const strengthDays: [StrengthType, number][] =
+			t.phase === 'base'
+				? [
+						['full-push', 1],
+						['full-legs', 3],
+						['full-pull', freeWeekendOffset]
+					]
+				: [
+						['legs', 3],
+						...(t.phase !== 'taper' || firstTaperWeek
+							? [['upper', freeWeekendOffset] as [StrengthType, number]]
+							: [])
+					];
+		for (const [type, offset] of strengthDays) {
+			const s = strengthSession(
+				type,
 				t.phase,
 				input.weights,
 				t.recovery,
-				w.test ? TESTS.upper : undefined
+				w.test ? TESTS[type] : undefined,
+				baseVariant(t.week)
 			);
-			if (upper)
-				add(freeWeekendOffset, {
+			if (s)
+				add(offset, {
 					kind: 'strength',
-					type: 'upper',
-					title: upper.title,
+					type,
+					title: s.title,
 					optional: false,
 					key: false,
-					details: upper.details
+					details: s.details
 				});
 		}
 

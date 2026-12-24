@@ -1,10 +1,16 @@
 <script lang="ts">
 	import ColumnChart from '#lib/components/ColumnChart.svelte';
+	import LoadOverview from '#lib/components/LoadOverview.svelte';
 	import StackedColumnChart from '#lib/components/StackedColumnChart.svelte';
-	import { monthLabel, monthYearLabel, paceStr, shortDay } from '#lib/format.ts';
+	import { dayLabel, monthLabel, monthYearLabel, paceStr, shortDay } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	// folded by default; the "Earlier feedback" link on Today opens it
+	let feedbackOpen = $state(false);
+	$effect(() => {
+		if (location.hash === '#coach-feedback') feedbackOpen = true;
+	});
 
 	// Colors follow the sport's slot in this page's fixed order, never a re-ranking.
 	const SLOT_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)'];
@@ -45,6 +51,30 @@
 </script>
 
 <h1>Insights</h1>
+
+<LoadOverview d={data.dashboard} />
+
+{#if data.feedback.length}
+	<details class="card feedback" id="coach-feedback" bind:open={feedbackOpen}>
+		<summary>
+			<h2>Coach feedback</h2>
+			<span class="small muted"
+				>{data.feedback.length} notes · {feedbackOpen ? 'hide' : 'show'}</span
+			>
+		</summary>
+		<p class="small muted">The coach's note on each session, newest first.</p>
+		{#each data.feedback as f (f.id)}
+			<div>
+				<a class="small" href="/activities/{encodeURIComponent(f.id)}"
+					>{dayLabel(f.startDateLocal)} · {f.sportType === 'WeightTraining'
+						? 'Strength'
+						: f.sportType}</a
+				>
+				<p class="small">{f.text}</p>
+			</div>
+		{/each}
+	</details>
+{/if}
 
 <section class="card">
 	<h2>Hours per month by sport</h2>
@@ -159,6 +189,23 @@
 </section>
 
 <style>
+	.feedback {
+		display: grid;
+		gap: 0.5rem;
+	}
+	.feedback p {
+		margin: 0;
+	}
+	.feedback summary {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 0.5rem;
+		cursor: pointer;
+	}
+	.feedback summary h2 {
+		margin: 0;
+	}
 	h1 {
 		font-size: 1.4rem;
 	}

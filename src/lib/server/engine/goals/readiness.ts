@@ -145,3 +145,77 @@ export function goalPaceKm(runs: RunLike[], today: string, goalPace: number, day
 	}
 	return km;
 }
+
+export interface PlannedRun {
+	date: string;
+	kind: string;
+	type: string;
+	optional: boolean;
+	details: unknown;
+}
+
+interface StepLike {
+	kind: string;
+	km?: number;
+	minutes?: number;
+	seconds?: number;
+	pace?: string;
+	reps?: number;
+	steps?: StepLike[];
+}
+
+/** Kilometres prescribed at goal pace in a run's structure. */
+export function goalPaceKmIn(steps: StepLike[] | undefined, goalPace: number): number {
+	let km = 0;
+	for (const s of steps ?? []) {
+		if (s.kind === 'repeat') km += (s.reps ?? 1) * goalPaceKmIn(s.steps, goalPace);
+		else if (s.pace === 'goal') km += s.km ?? ((s.minutes ?? 0) * 60 + (s.seconds ?? 0)) / goalPace;
+	}
+	return km;
+}
+
+export interface PlanToDate {
+	/** required run km scheduled from the plan start up to yesterday */
+	km: number;
+	/** longest long run scheduled so far */
+	longKm: number;
+	goalPaceKm: number;
+	nextLong: { date: string; km: number } | null;
+	firstGoalPace: string | null;
+	/** the peak week's long run, for the note */
+	peakLong: { date: string; km: number } | null;
+}
+
+/**
+ * What your own plan asked for so far. Readiness compares you with this, not
+ * with a generic ramp, so you are only "behind" if you're behind your plan.
+ * Today's sessions don't count yet, so an unfinished day never looks missed.
+ */
+export function planToDate(
+	sessions: PlannedRun[],
+	start: string,
+	today: string,
+	goalPace: number
+): PlanToDate {
+	const runs = sessions.filter((s) => s.kind === 'run' && !s.optional && s.date >= start);
+	const past = runs.filter((s) => s.date < today);
+	const km = (s: PlannedRun) => (s.details as { km?: number })?.km ?? 0;
+	const longs = runs.filter((s) => s.type === 'long');
+	const future = (s: PlannedRun) => s.date >= today;
+	const nextLong = longs.find(future);
+	const goalWork = runs.filter(
+		(s) => goalPaceKmIn((s.details as { steps?: StepLike[] })?.steps, goalPace) > 0
+	);
+	const peak = longs.reduce<PlannedRun | null>((m, s) => (!m || km(s) > km(m) ? s : m), null);
+	return {
+		km: past.reduce((t, s) => t + km(s), 0),
+		longKm: past.filter((s) => s.type === 'long').reduce((m, s) => Math.max(m, km(s)), 0),
+		goalPaceKm: past.reduce(
+			(t, s) => t + goalPaceKmIn((s.details as { steps?: StepLike[] })?.steps, goalPace),
+			0
+		),
+		nextLong: nextLong ? { date: nextLong.date, km: km(nextLong) } : null,
+		firstGoalPace: goalWork.find(future)?.date ?? null,
+		peakLong: peak ? { date: peak.date, km: km(peak) } : null
+	};
+}

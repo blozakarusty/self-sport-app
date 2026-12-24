@@ -70,12 +70,12 @@ export const BENCHMARK_LIBRARY: BenchmarkDef[] = [
 		target: { ratio: 1.5, min: 15 }
 	},
 	{
-		key: 'pike-pushups',
-		name: 'Pike push-ups',
+		key: 'kb-press-reps',
+		name: 'Kettlebell strict press (reps, weaker arm)',
 		category: 'push',
 		unit: 'reps',
 		better: 'higher',
-		how: 'Hips high, head to the floor between your hands. One set to failure.',
+		how: 'Same bell each test, no leg drive. Press with your weaker arm until form breaks.',
 		target: { ratio: 1.5, min: 10 }
 	},
 	{

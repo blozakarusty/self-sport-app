@@ -37,6 +37,8 @@ export interface PlanPrefs {
 	longRunDay: 'sat' | 'sun';
 	/** Show an optional easy run on the free weekend day in build and peak */
 	optionalExtraRun: boolean;
+	/** -1 easier, 0 standard, 1 harder, 2 much harder: paces, quality ladder, volume */
+	difficulty?: number;
 }
 
 export const STRENGTH_SPLITS = ['push', 'pull', 'legs', 'full'] as const;
@@ -232,6 +234,11 @@ export const planSession = sqliteTable(
 		/** set when you moved it to another day; regeneration keeps it */
 		moved: integer('moved', { mode: 'boolean' }).notNull().default(false),
 		skipped: integer('skipped', { mode: 'boolean' }).notNull().default(false),
+		/** activity ids you said are not this session ("Not done"); never matched to it */
+		unmatched: text('unmatched', { mode: 'json' }).$type<string[]>(),
+		/** intervals.icu event id once sent to Garmin, and a fingerprint of what was sent */
+		intervalsEventId: text('intervals_event_id'),
+		intervalsHash: text('intervals_hash'),
 		...timestamps
 	},
 	(t) => [index('plan_session_athlete_date_idx').on(t.athleteId, t.date)]

@@ -1,34 +1,28 @@
 import { fail } from '@sveltejs/kit';
-import { getDashboard } from '#lib/server/dashboard.ts';
+import { athleteToday, getDashboard } from '#lib/server/dashboard.ts';
+import { addDays } from '#lib/server/engine/metrics/load.ts';
+import { weekStart } from '#lib/server/engine/metrics/volume.ts';
 import { syncAthlete } from '#lib/server/jobs/sync.ts';
 import { activityCount } from '#lib/server/sources/strava/index.ts';
-import { currentVdot } from '#lib/server/performance.ts';
-import { getGoalView } from '#lib/server/goals.ts';
-import { strengthThisWeek } from '#lib/server/strength.ts';
-import { recentFeedback } from '#lib/server/feedback.ts';
-import { convertBaseStrength, getUpcoming, hasPlan, regeneratePlan } from '#lib/server/plan.ts';
+import { latestActivity } from '#lib/server/feedback.ts';
+import { getBrief } from '#lib/server/brief.ts';
+import {
+	convertBaseStrength,
+	planBenchmarkTests,
+	getUpcoming,
+	getWeek,
+	hasPlan,
+	regeneratePlan
+} from '#lib/server/plan.ts';
 import { activeGoal } from '#lib/server/goals.ts';
 import type { Actions, PageServerLoad } from './$types';
-
-function summarizeGoal(v: ReturnType<typeof getGoalView>) {
-	if (!v) return null;
-	return {
-		name: v.goal.name,
-		date: v.goal.date,
-		targetTime: v.goal.targetTime,
-		daysToGo: v.daysToGo,
-		week: v.week,
-		totalWeeks: v.totalWeeks,
-		phase: v.current && { label: v.current.label, strengthPerWeek: v.current.strengthPerWeek },
-		fitness: v.fitness
-	};
-}
 
 function upcomingFor(a: NonNullable<App.Locals['athlete']>) {
 	const g = activeGoal(a.id);
 	if (!g) return null;
 	if (!hasPlan(a.id, g.id)) regeneratePlan(a);
 	convertBaseStrength(a);
+	planBenchmarkTests(a);
 	return getUpcoming(a);
 }
 
@@ -36,23 +30,25 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	if (!locals.athlete) {
 		return {
 			dashboard: null,
-			vdot: null,
-			goal: null,
 			upcoming: null,
-			feedback: [],
-			strengthWeek: null,
+			latest: null,
+			brief: null,
+			week: null,
+			recentFrom: '',
 			authError: url.searchParams.get('auth'),
 			missingScopes: url.searchParams.get('missing')
 		};
 	}
+	const today = athleteToday(locals.athlete.id);
 	return {
 		dashboard: getDashboard(locals.athlete),
+		week: getWeek(locals.athlete, weekStart(today)).summary,
+		// the latest activity's coach note shows on Today when it's from today or yesterday
+		recentFrom: addDays(today, -1),
 		activityCount: activityCount(locals.athlete.id),
-		vdot: currentVdot(locals.athlete),
-		goal: summarizeGoal(getGoalView(locals.athlete)),
 		upcoming: upcomingFor(locals.athlete),
-		feedback: recentFeedback(locals.athlete.id),
-		strengthWeek: strengthThisWeek(locals.athlete),
+		latest: latestActivity(locals.athlete.id),
+		brief: getBrief(locals.athlete),
 		authError: null,
 		missingScopes: null
 	};

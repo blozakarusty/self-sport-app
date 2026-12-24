@@ -26,6 +26,14 @@ and will build adaptive running + strength plans. Design: [docs/ARCHITECTURE.md]
   applied changes can be undone. Needs `ANTHROPIC_API_KEY`; plan and training summaries are sent to Anthropic
 - **Session feedback:** after each sync, a short coach note on new sessions from the last 3 days (at most
   3 per sync), on Today and the activity page. Needs `ANTHROPIC_API_KEY`
+- **Garmin workouts:** every planned run has a _Download for Garmin (.FIT)_ link, and Plan has a
+  per-week zip of the runs still ahead: a structured workout
+  with pace ranges and repeats, built with Garmin's FIT SDK. Copy it to the watch's `GARMIN/NewFiles`
+  folder over USB. Paces come from your fitness at download time
+- **Send to Garmin:** with `INTERVALS_API_KEY` set (and Garmin connected in intervals.icu with workout upload
+  on), Plan sends a week or 4 weeks of runs to intervals.icu, which puts them on your Garmin calendar. Runs
+  already sent stay in step: changes from moves, the weekly review or chat are re-sent and skipped runs
+  removed, straight away or on the next hourly sync
 - **Goals:** a race goal (distance, date, target time) with the VDOT it needs, a progress bar against an
   "expected by now" path, readiness bars (weekly volume, longest road run, km at goal pace) and macro
   phases (base → build → peak → taper) with running and strength focus per phase

@@ -106,7 +106,7 @@ Everything you'd want to add goes behind a small interface, so new features are 
 4. ✅ Planner: week-by-week runs (progression ladders, flat-terrain friendly), push/pull/legs strength with rep ranges and focus, grease-the-groove pull-ups, plan vs actual matching, week and season views
 5. ✅ Coach chat: answers from your real plan and proposes validated changes you apply or undo
 6. ✅ Weekly review: rules adapt the coming weeks (undoable), optional Claude coach explains and fine-tunes within limits
-7. Garmin FIT export
+7. ✅ Garmin: FIT workouts per run or week, and calendar sync through intervals.icu (kept in step automatically)
 
 ## Open questions (for the next round)
 

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { macroPhases, phaseOn, planWeek, taperWeeks } from './phases';
 import {
 	expectedVdot,
+	goalPaceKmIn,
+	planToDate,
 	goalPaceKm,
 	goalStatus,
 	longestRoadRun,
@@ -132,5 +134,70 @@ describe('readiness', () => {
 			]
 		});
 		expect(goalPaceKm([r], '2026-11-06', 284)).toBeCloseTo(10);
+	});
+});
+
+describe('planToDate', () => {
+	const easy = (date: string, km: number, extra = {}) => ({
+		date,
+		kind: 'run',
+		type: 'easy',
+		optional: false,
+		details: { km, steps: [{ kind: 'steady', km, pace: 'easy' }] },
+		...extra
+	});
+	const sessions = [
+		easy('2026-11-01', 9), // before the plan
+		easy('2026-11-06', 5),
+		easy('2026-11-08', 19, { type: 'long' }),
+		easy('2026-11-09', 4.5),
+		easy('2026-11-12', 6), // today: not counted yet
+		easy('2026-11-14', 6, { optional: true }),
+		easy('2026-11-15', 17, { type: 'long' }),
+		{
+			date: '2026-12-27',
+			kind: 'run',
+			type: 'long',
+			optional: false,
+			details: {
+				km: 28,
+				steps: [
+					{ kind: 'steady', km: 24, pace: 'easy' },
+					{ kind: 'work', km: 4, pace: 'goal' }
+				]
+			}
+		},
+		{
+			date: '2026-12-30',
+			kind: 'run',
+			type: 'quality',
+			optional: false,
+			details: {
+				km: 9,
+				steps: [{ kind: 'repeat', reps: 2, steps: [{ kind: 'work', minutes: 10, pace: 'goal' }] }]
+			}
+		}
+	];
+	const p = planToDate(sessions, '2026-11-06', '2026-11-12', 284);
+
+	it('counts what was planned from the start up to yesterday, without optional runs', () => {
+		expect(p.km).toBe(28.5);
+		expect(p.longKm).toBe(19);
+	});
+
+	it('looks ahead to the next long run, first goal-pace work and the peak long run', () => {
+		expect(p.nextLong).toEqual({ date: '2026-11-15', km: 17 });
+		expect(p.firstGoalPace).toBe('2026-12-27');
+		expect(p.peakLong).toEqual({ date: '2026-12-27', km: 28 });
+		expect(p.goalPaceKm).toBe(0);
+	});
+
+	it('converts timed goal-pace work to km', () => {
+		expect(
+			goalPaceKmIn(
+				[{ kind: 'repeat', reps: 2, steps: [{ kind: 'work', minutes: 10, pace: 'goal' }] }],
+				300
+			)
+		).toBe(4);
 	});
 });

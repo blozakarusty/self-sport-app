@@ -20,6 +20,10 @@ export const variables = defineEnvVars({
 		description: 'Optional. Turns on the Claude coach in weekly reviews.',
 		schema: optional
 	},
+	INTERVALS_API_KEY: {
+		description: 'Optional. intervals.icu API key; sends planned runs to your Garmin calendar.',
+		schema: optional
+	},
 	SYNC_INTERVAL_MINUTES: {
 		description: 'How often to sync Strava in the background. 0 disables it. Default 60.',
 		schema: (value) => {

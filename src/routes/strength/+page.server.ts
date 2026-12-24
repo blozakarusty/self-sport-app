@@ -9,7 +9,7 @@ import {
 	type StrengthSplit
 } from '#lib/server/db/schema.ts';
 import { addBenchmarkFromLibrary, getStrength } from '#lib/server/strength.ts';
-import { regeneratePlan } from '#lib/server/plan.ts';
+import { nextBenchmarkTests, planBenchmarkTests, regeneratePlan } from '#lib/server/plan.ts';
 import { workingWeight } from '#lib/server/db/schema.ts';
 import { BELLS, EXERCISES } from '#lib/server/engine/plan/strength.ts';
 import { benchmarkDef, suggestTarget } from '#lib/server/engine/strength/benchmarks.ts';
@@ -17,7 +17,9 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
 	if (!locals.athlete) redirect(303, '/');
-	return getStrength(locals.athlete);
+	const strength = getStrength(locals.athlete);
+	planBenchmarkTests(locals.athlete);
+	return { ...strength, nextTests: nextBenchmarkTests(locals.athlete) };
 };
 
 /** The benchmark, only if it belongs to this athlete. */

@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { db } from './db';
-import { activity, goal, type Athlete, type Goal } from './db/schema';
+import { activity, goal, planSession, type Athlete, type Goal } from './db/schema';
 import { athleteToday } from './dashboard';
 import { addDays } from './engine/metrics/load';
 import { weekStart } from './engine/metrics/volume';
@@ -11,13 +11,13 @@ import {
 	goalPaceKm,
 	goalStatus,
 	longestRoadRun,
-	rampShare,
+	planToDate,
 	readinessTargets,
-	requiredVdot,
-	weeklyKmAverage
+	requiredVdot
 } from './engine/goals/readiness';
 import { athleteEfforts, weeklyVdot } from './performance';
 import { DETAIL_SPORTS } from './sources/strava/index';
+import { dayLabel } from '../format';
 
 export function activeGoal(athleteId: number): Goal | null {
 	return (
@@ -76,7 +76,7 @@ export function getGoalView(a: Athlete) {
 		});
 	}
 
-	// Supporting readiness markers
+	// Readiness: your running since the plan started, against what the plan asked for
 	const runs = db
 		.select({
 			startDateLocal: activity.startDateLocal,
@@ -92,41 +92,64 @@ export function getGoalView(a: Athlete) {
 			and(
 				eq(activity.athleteId, a.id),
 				inArray(activity.sportType, DETAIL_SPORTS),
-				gte(activity.startDateLocal, addDays(today, -60))
+				gte(activity.startDateLocal, g.startDate)
 			)
 		)
 		.all();
 	const targets = readinessTargets(g.distance, target);
 	const goalPace = g.targetTime / (g.distance / 1000);
-	const share = rampShare(macroPhases(g.startDate, g.date, g.distance), today, 0.5);
+	const sinceStart = Math.round((Date.parse(today) - Date.parse(g.startDate)) / 864e5) + 1;
+	// once you've run today, today's planned run counts too
+	const ranToday = runs.some((r) => r.startDateLocal.startsWith(today));
+	const planned = planToDate(
+		db
+			.select({
+				date: planSession.date,
+				kind: planSession.kind,
+				type: planSession.type,
+				optional: planSession.optional,
+				details: planSession.details
+			})
+			.from(planSession)
+			.where(and(eq(planSession.athleteId, a.id), eq(planSession.goalId, g.id)))
+			.orderBy(asc(planSession.date))
+			.all(),
+		g.startDate,
+		ranToday ? addDays(today, 1) : today,
+		goalPace
+	);
+	const day = (d: string) => dayLabel(d);
 	const readiness = [
 		{
 			key: 'volume',
-			label: 'Weekly volume, 4-week average',
+			label: 'Running since your plan started',
 			unit: 'km',
-			value: weeklyKmAverage(runs, today),
-			target: targets.peakWeeklyKm,
-			expected: targets.peakWeeklyKm * share,
-			note: `Peak target ~${targets.peakWeeklyKm} km/week in the peak phase.`
+			value: runs.reduce((km, r) => km + r.distance / 1000, 0),
+			target: Math.round(planned.km),
+			note: `Builds toward about ${targets.peakWeeklyKm} km a week in the peak phase.`
 		},
 		{
 			key: 'longrun',
-			label: 'Longest road run, last 6 weeks',
+			label: 'Longest road run since your plan started',
 			unit: 'km',
-			value: longestRoadRun(runs, today, g.distance),
-			target: targets.longRunKm,
-			expected: targets.longRunKm * share,
-			note: 'Trail runs and ultras are left out.'
+			value: longestRoadRun(runs, today, g.distance, sinceStart),
+			target: planned.longKm,
+			note: [
+				planned.nextLong && `Next: ${planned.nextLong.km} km on ${day(planned.nextLong.date)}.`,
+				planned.peakLong && `Peaks at ${planned.peakLong.km} km on ${day(planned.peakLong.date)}.`
+			]
+				.filter(Boolean)
+				.join(' ')
 		},
 		{
 			key: 'goalpace',
-			label: 'Km at goal pace, last 4 weeks',
+			label: 'Km at goal pace since your plan started',
 			unit: 'km',
-			value: goalPaceKm(runs, today, goalPace),
-			target: targets.goalPaceKm4w,
-			// goal-pace work starts in the build phase
-			expected: timeline.current?.name === 'base' ? 0 : targets.goalPaceKm4w * share,
-			note: 'Laps or km splits within 3% of goal pace.'
+			value: goalPaceKm(runs, today, goalPace, sinceStart),
+			target: Math.round(planned.goalPaceKm),
+			note: planned.firstGoalPace
+				? `Goal-pace work starts on ${day(planned.firstGoalPace)}.`
+				: 'Laps or km splits within 3% of goal pace.'
 		}
 	];
 

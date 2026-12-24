@@ -3,6 +3,7 @@ import { db } from '../db';
 import { athlete } from '../db/schema';
 import { runWeeklyReview } from '../adapt';
 import { generateFeedback } from '../feedback';
+import { refreshSent } from '../intervals';
 import { strava } from '../sources/strava';
 import type { DataSource } from '../sources/types';
 
@@ -33,6 +34,15 @@ export async function syncAll() {
 		if (!results.some((r) => r.message?.includes('rate limit'))) {
 			const revision = await runWeeklyReview(a);
 			if (revision) console.log(`[review] athlete ${id}: weekly review ${revision} applied`);
+		}
+		const garmin = await refreshSent(a).catch((e) => {
+			console.warn('[intervals]', e.message);
+			return null;
+		});
+		if (garmin && garmin.sent + garmin.removed > 0) {
+			console.log(
+				`[intervals] athlete ${id}: ${garmin.sent} runs updated, ${garmin.removed} removed on Garmin`
+			);
 		}
 	}
 }

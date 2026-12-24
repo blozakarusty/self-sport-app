@@ -15,6 +15,8 @@ export interface PlanItem {
 	key: boolean;
 	skipped: boolean;
 	km?: number;
+	/** activities you unlinked from this session */
+	unmatched?: string[];
 }
 
 export interface ActivityItem {
@@ -35,16 +37,31 @@ function matches(kind: string, type: string, sport: string) {
 	return false;
 }
 
+const startMs = (a: ActivityItem) => Date.parse(`${a.startDateLocal.slice(0, 19)}Z`);
+
+/**
+ * Two activities of the same sport with less than 30 minutes between them:
+ * one workout recorded in two parts (a paused or restarted watch).
+ */
+function sameWorkout(a: ActivityItem, b: ActivityItem) {
+	if (a.id === b.id || a.sportType !== b.sportType) return false;
+	const [first, second] = startMs(a) <= startMs(b) ? [a, b] : [b, a];
+	return startMs(second) - (startMs(first) + first.movingTime * 1000) <= 30 * 60_000;
+}
+
 /**
  * Greedy matching: key sessions first, then required, then optional; same day
- * first, then ±1 day for activities you moved without telling the plan.
- * Grease-the-groove has no activity to match.
+ * first, then ±1 day for activities you moved without telling the plan. The
+ * ±1 day pass skips the second part of a split workout, so two recordings of
+ * one run don't tick off two sessions. Activities you unlinked from a session
+ * never match it. Grease-the-groove has no activity to match.
  */
 export function matchActivities(
 	items: PlanItem[],
 	acts: ActivityItem[]
 ): Map<number, ActivityItem> {
 	const used = new Set<string>();
+	const partOfUsed = (a: ActivityItem) => acts.some((b) => used.has(b.id) && sameWorkout(a, b));
 	const result = new Map<number, ActivityItem>();
 	const ranked = [...items]
 		.filter((i) => i.kind !== 'gtg' && !i.skipped)
@@ -61,7 +78,9 @@ export function matchActivities(
 			const candidates = acts.filter(
 				(a) =>
 					!used.has(a.id) &&
+					!item.unmatched?.includes(a.id) &&
 					days.includes(dayOf(a.startDateLocal)) &&
+					(pass === 0 || !partOfUsed(a)) &&
 					matches(item.kind, item.type, a.sportType)
 			);
 			if (!candidates.length) continue;

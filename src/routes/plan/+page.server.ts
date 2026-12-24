@@ -8,6 +8,7 @@ import { weekStart } from '#lib/server/engine/metrics/volume.ts';
 import { activeGoal } from '#lib/server/goals.ts';
 import {
 	convertBaseStrength,
+	planBenchmarkTests,
 	getSeason,
 	getWeekWithWarnings,
 	hasPlan,
@@ -15,6 +16,9 @@ import {
 	regeneratePlan
 } from '#lib/server/plan.ts';
 import { coachEnabled, latestRevision, runWeeklyReview, undoRevision } from '#lib/server/adapt.ts';
+import { difficultyLevel, DIFFICULTY } from '#lib/server/engine/plan/generate.ts';
+import { IntervalsError, intervalsEnabled, refreshSent, sendRange } from '#lib/server/intervals.ts';
+import type { Athlete } from '#lib/server/db/schema.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {
@@ -24,6 +28,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	if (!g) return { goal: null };
 	if (!hasPlan(a.id, g.id)) regeneratePlan(a);
 	convertBaseStrength(a);
+	planBenchmarkTests(a);
 
 	const today = athleteToday(a.id);
 	const requested = url.searchParams.get('week');
@@ -36,8 +41,10 @@ export const load: PageServerLoad = ({ locals, url }) => {
 		week: getWeekWithWarnings(a, monday),
 		season: getSeason(a),
 		prefs: prefsFor(a),
+		difficulties: DIFFICULTY,
 		revision: latestRevision(a.id),
-		coachEnabled
+		coachEnabled,
+		intervalsEnabled
 	};
 };
 
@@ -49,10 +56,34 @@ function ownSession(athleteId: number, id: number) {
 		.get();
 }
 
+function keepGarminInStep(a: Athlete) {
+	void refreshSent(a).catch((e) => console.warn('[intervals]', e.message));
+}
+
 export const actions: Actions = {
+	sendGarmin: async ({ locals, request }) => {
+		if (!locals.athlete) return fail(401);
+		const form = await request.formData();
+		const monday = String(form.get('monday') ?? '');
+		const weeks = Math.min(Math.max(Number(form.get('weeks')) || 1, 1), 8);
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(monday)) return fail(400, { garminMessage: 'Pick a week.' });
+		try {
+			const r = await sendRange(locals.athlete, monday, addDays(monday, weeks * 7 - 1));
+			return {
+				garminMessage: r.sent
+					? `${r.sent} runs sent to intervals.icu${r.removed ? `, ${r.removed} skipped runs removed` : ''}. Garmin picks them up within a few minutes.`
+					: 'No runs left to send in that range.'
+			};
+		} catch (e) {
+			if (e instanceof IntervalsError) return fail(502, { garminMessage: e.message });
+			throw e;
+		}
+	},
+
 	review: async ({ locals }) => {
 		if (!locals.athlete) return fail(401);
 		const id = await runWeeklyReview(locals.athlete, { force: true });
+		if (id) keepGarminInStep(locals.athlete);
 		return id
 			? { reviewed: true }
 			: { reviewMessage: 'Nothing to review: last week is already reviewed or had no plan.' };
@@ -63,6 +94,7 @@ export const actions: Actions = {
 		const id = Number((await request.formData()).get('id'));
 		if (!undoRevision(locals.athlete.id, id))
 			return fail(400, { reviewMessage: 'This review can no longer be undone.' });
+		keepGarminInStep(locals.athlete);
 		return { undone: true };
 	},
 
@@ -74,7 +106,26 @@ export const actions: Actions = {
 		if (!s) return fail(404, { error: 'Session not found.' });
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(400, { error: 'Pick a day.' });
 		db.update(planSession).set({ date, moved: true }).where(eq(planSession.id, s.id)).run();
+		keepGarminInStep(locals.athlete);
 		return { moved: s.id };
+	},
+
+	/** "Not done": this activity isn't that session; or relink to clear the list again */
+	unlink: async ({ locals, request }) => {
+		if (!locals.athlete) return fail(401);
+		const form = await request.formData();
+		const s = ownSession(locals.athlete.id, Number(form.get('id')));
+		if (!s) return fail(404, { error: 'Session not found.' });
+		const activityId = String(form.get('activity') ?? '');
+		const unmatched =
+			form.get('relink') === '1'
+				? null
+				: activityId
+					? [...new Set([...(s.unmatched ?? []), activityId])]
+					: s.unmatched;
+		db.update(planSession).set({ unmatched }).where(eq(planSession.id, s.id)).run();
+		keepGarminInStep(locals.athlete);
+		return { unlinked: s.id };
 	},
 
 	skip: async ({ locals, request }) => {
@@ -82,6 +133,7 @@ export const actions: Actions = {
 		const s = ownSession(locals.athlete.id, Number((await request.formData()).get('id')));
 		if (!s) return fail(404, { error: 'Session not found.' });
 		db.update(planSession).set({ skipped: !s.skipped }).where(eq(planSession.id, s.id)).run();
+		keepGarminInStep(locals.athlete);
 		return { skipped: s.id };
 	},
 
@@ -90,11 +142,11 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const longRunDay = form.get('longRunDay') === 'sat' ? 'sat' : 'sun';
 		const optionalExtraRun = form.get('optionalExtraRun') === 'on';
-		db.update(athlete)
-			.set({ planPrefs: { longRunDay, optionalExtraRun } })
-			.where(eq(athlete.id, locals.athlete.id))
-			.run();
-		regeneratePlan({ ...locals.athlete, planPrefs: { longRunDay, optionalExtraRun } });
+		const difficulty = difficultyLevel({ difficulty: Number(form.get('difficulty') ?? 0) });
+		const planPrefs = { longRunDay, optionalExtraRun, difficulty } as const;
+		db.update(athlete).set({ planPrefs }).where(eq(athlete.id, locals.athlete.id)).run();
+		regeneratePlan({ ...locals.athlete, planPrefs });
+		keepGarminInStep({ ...locals.athlete, planPrefs });
 		return { prefsSaved: true };
 	},
 

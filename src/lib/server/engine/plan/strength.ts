@@ -4,16 +4,16 @@
  */
 import type { PhaseName } from '../goals/phases';
 
-export type Focus = 'strength' | 'hypertrophy' | 'power' | 'endurance' | 'skill';
+export type Focus = 'strength' | 'hypertrophy' | 'power' | 'endurance' | 'skill' | 'conditioning';
 
 export const FOCUS_INFO: Record<Focus, { label: string; tip: string }> = {
 	strength: {
 		label: 'Strength',
-		tip: '3–6 reps, heavy, 2–3 min rest. Builds maximal force; stop 1–2 reps before failure.'
+		tip: '3–8 reps with a heavy load, 1.5–3 min rest. Builds maximal force; stop 1–2 reps before failure. With bells up to 24 kg, rows and presses sit at 6–8.'
 	},
 	hypertrophy: {
 		label: 'Hypertrophy',
-		tip: '8–12 reps, moderate weight, 60–90 s rest. Builds muscle, which also helps you lose fat.'
+		tip: '6–12 reps, moderate load, 60–90 s rest. Builds muscle, which also helps you lose fat. Hard bodyweight moves like dips sit at the low end.'
 	},
 	power: {
 		label: 'Power',
@@ -22,6 +22,10 @@ export const FOCUS_INFO: Record<Focus, { label: string; tip: string }> = {
 	endurance: {
 		label: 'Muscular endurance',
 		tip: '15+ reps or timed holds, short rest. Builds resistance to fatigue late in a run.'
+	},
+	conditioning: {
+		label: 'Conditioning',
+		tip: 'Several lifts back to back without putting the bells down: strength and engine in one. Rest fully between rounds and stop a round early if form slips.'
 	},
 	skill: {
 		label: 'Skill',
@@ -146,11 +150,12 @@ export const EXERCISES: Record<string, ExerciseDef> = {
 		loadNote: 'per arm',
 		cue: 'Squeeze glutes, press straight up, no lean.'
 	},
-	'pike-pushup': {
-		key: 'pike-pushup',
-		name: 'Pike push-up (feet on a box when easy)',
-		defaultKg: null,
-		cue: 'Hips high, head to the floor between your hands.'
+	'kb-floor-press': {
+		key: 'kb-floor-press',
+		name: 'Double kettlebell floor press',
+		defaultKg: 16,
+		loadNote: 'each bell',
+		cue: 'Lie on your back, upper arms touch the floor, pause, press both bells up.'
 	},
 	'paralette-dip': {
 		key: 'paralette-dip',
@@ -164,7 +169,81 @@ export const EXERCISES: Record<string, ExerciseDef> = {
 		defaultKg: null,
 		cue: 'Push the floor away, legs as straight as you can.'
 	},
-	plank: { key: 'plank', name: 'Plank', defaultKg: null, cue: 'Squeeze glutes, ribs down.' }
+	plank: { key: 'plank', name: 'Plank', defaultKg: null, cue: 'Squeeze glutes, ribs down.' },
+	'turkish-getup': {
+		key: 'turkish-getup',
+		name: 'Turkish get-up',
+		defaultKg: 12,
+		loadNote: 'per side',
+		cue: 'Eyes on the bell, arm locked; slow and smooth from floor to standing and back.'
+	},
+	'kb-clean-press': {
+		key: 'kb-clean-press',
+		name: 'Double kettlebell clean and press',
+		defaultKg: 16,
+		loadNote: 'each bell',
+		cue: 'Clean both bells to the rack, pause, press overhead; re-clean every rep.'
+	},
+	'kb-snatch': {
+		key: 'kb-snatch',
+		name: 'Kettlebell snatch',
+		defaultKg: 16,
+		loadNote: 'per arm',
+		cue: 'Swing, then pull high and punch through; the bell lands softly overhead.'
+	},
+	'kb-thruster': {
+		key: 'kb-thruster',
+		name: 'Double kettlebell thruster',
+		defaultKg: 12,
+		loadNote: 'each bell',
+		cue: 'Front squat, drive up and use the momentum to press overhead in one motion.'
+	},
+	'renegade-row': {
+		key: 'renegade-row',
+		name: 'Renegade row',
+		defaultKg: 16,
+		loadNote: 'per arm, plank on two bells',
+		cue: 'Feet wide, hips square to the floor; row without twisting.'
+	},
+	'kb-windmill': {
+		key: 'kb-windmill',
+		name: 'Kettlebell windmill',
+		defaultKg: 12,
+		loadNote: 'per side',
+		cue: 'Bell locked overhead, eyes on it, hinge sideways to the floor.'
+	},
+	'complex-upper': {
+		key: 'complex-upper',
+		name: 'Single-bell complex: clean → press → bent-over row',
+		defaultKg: 16,
+		loadNote: 'per side, all reps one side then switch',
+		cue: 'Never put the bell down: all cleans, then presses, then rows, then switch hands.'
+	},
+	'complex-legs': {
+		key: 'complex-legs',
+		name: 'Double-bell complex: clean → front squat → press',
+		defaultKg: 16,
+		loadNote: 'each bell',
+		cue: 'Bells stay in your hands: cleans, squats, then presses. The press sets the weight.'
+	},
+	'complex-swing-snatch': {
+		key: 'complex-swing-snatch',
+		name: 'Single-bell flow: swing → clean → snatch',
+		defaultKg: 16,
+		loadNote: 'per side',
+		cue: 'One fluid chain per side; keep the hips doing the work.'
+	}
+};
+
+/**
+ * Lifts whose weight follows another one until you set it yourself: a complex
+ * is limited by its press, so it starts at your press weight.
+ */
+const FOLLOWS: Record<string, string> = {
+	'kb-clean-press': 'kb-press',
+	'complex-upper': 'kb-press',
+	'complex-legs': 'kb-press',
+	'kb-floor-press': 'kb-press'
 };
 
 /** Your bells. Weights snap to these. */
@@ -183,6 +262,8 @@ export interface PlannedExercise {
 	restSec: number;
 	kg: number | null;
 	note?: string;
+	/** seconds of work per set, for the session length (default 40) */
+	workSec?: number;
 }
 
 export interface StrengthDetails {
@@ -192,6 +273,8 @@ export interface StrengthDetails {
 	exercises: PlannedExercise[];
 	/** benchmark test day */
 	test?: string[];
+	/** which of the two base-phase versions this is */
+	variant?: number;
 }
 
 export interface GtgDetails {
@@ -210,15 +293,20 @@ const ex = (
 	reps: string,
 	focus: Focus,
 	restSec: number,
-	note?: string
+	note?: string,
+	workSec?: number
 ) => ({
 	key,
 	sets,
 	reps,
 	focus,
 	restSec,
-	note
+	note,
+	...(workSec ? { workSec } : {})
 });
+/** A complex or flow: a round takes about a minute and a half. */
+const cx = (key: string, rounds: number, reps: string, restSec: number, note?: string) =>
+	ex(key, rounds, reps, 'conditioning', restSec, note, 90);
 
 /** Thursday: legs and core. Heavier in base, power in build, maintenance later. */
 const LEGS: Partial<Record<PhaseName, Template>> = {
@@ -232,7 +320,7 @@ const LEGS: Partial<Record<PhaseName, Template>> = {
 	],
 	build: [
 		ex('double-front-squat', 3, '4–6', 'strength', 180),
-		ex('kb-swing', 6, '8', 'power', 60, 'Fast and crisp; stop when the snap fades.'),
+		ex('kb-snatch', 5, '5 per arm', 'power', 60, 'Fast and crisp; stop when the snap fades.', 45),
 		ex('pistol-progression', 3, '3–5', 'strength', 90),
 		ex('sl-rdl', 2, '6–8', 'strength', 90),
 		ex('calf-raise-sl', 3, '15', 'endurance', 45),
@@ -240,7 +328,7 @@ const LEGS: Partial<Record<PhaseName, Template>> = {
 	],
 	peak: [
 		ex('goblet-squat', 2, '6–8', 'strength', 120, 'Maintenance: leave plenty in the tank.'),
-		ex('kb-swing', 3, '10', 'power', 60),
+		ex('complex-swing-snatch', 3, '5 + 3 + 3 per side', 'power', 60, undefined, 60),
 		ex('calf-raise-sl', 2, '15', 'endurance', 45),
 		ex('side-plank', 2, '30 s', 'endurance', 30)
 	]
@@ -259,7 +347,7 @@ const UPPER: Partial<Record<PhaseName, Template>> = {
 	build: [
 		ex('pullup', 4, 'max − 1', 'strength', 150, 'Stop one rep short of failure.'),
 		ex('pullup-negative', 2, '2', 'strength', 90),
-		ex('kb-row', 3, '6–8', 'strength', 90),
+		cx('complex-upper', 3, '3 cleans + 3 presses + 5 rows', 90),
 		ex('paralette-dip', 3, '6–10', 'hypertrophy', 90),
 		ex('kb-press', 3, '5', 'strength', 120),
 		ex('lsit', 3, '15–20 s', 'skill', 60)
@@ -277,23 +365,76 @@ const UPPER: Partial<Record<PhaseName, Template>> = {
 	]
 };
 
-/** Base phase splits upper body into your push and pull days. */
-const PUSH_BASE: Template = [
-	ex('paralette-pushup', 4, '8–12', 'hypertrophy', 75),
-	ex('kb-press', 4, '6–8', 'strength', 120),
-	ex('pike-pushup', 3, '6–10', 'hypertrophy', 75),
-	ex('lsit', 4, '10–20 s', 'skill', 60),
-	ex('plank', 2, '45 s', 'endurance', 30)
+/**
+ * Base phase: three full-body sessions of about 45 minutes, in two versions
+ * that alternate week by week so the work stays fresh. Each opens with a
+ * whole-body kettlebell lift or complex. Only Thursday loads the legs heavily;
+ * Tuesday (before Wednesday's key run) and Saturday (before the long run) keep
+ * legs light.
+ */
+const LIGHT_WED = 'Light legs: Wednesday is a key run.';
+const LIGHT_SUN = 'Light legs: the long run is tomorrow.';
+const FULL_PUSH: [Template, Template] = [
+	[
+		ex('turkish-getup', 3, '1 per side', 'skill', 45, 'Slow; own every position.', 75),
+		ex('kb-clean-press', 5, '3', 'strength', 120),
+		ex('paralette-pushup', 3, '8–12', 'hypertrophy', 60),
+		ex('renegade-row', 3, '5 per arm', 'hypertrophy', 60),
+		ex('calf-raise-sl', 2, '15', 'endurance', 45, LIGHT_WED),
+		ex('lsit', 3, '10–20 s', 'skill', 45)
+	],
+	[
+		cx('complex-upper', 5, '3 cleans + 3 presses + 5 rows', 90),
+		ex('paralette-pushup', 4, '8–12', 'hypertrophy', 60),
+		ex('kb-floor-press', 3, '8–10', 'hypertrophy', 60),
+		ex('kb-windmill', 2, '5 per side', 'skill', 45),
+		ex('copenhagen', 2, '20 s', 'endurance', 30, LIGHT_WED),
+		ex('plank', 2, '45 s', 'endurance', 30)
+	]
 ];
-const PULL_BASE: Template = [
-	ex('pullup-negative', 3, '3', 'strength', 120, '5-second lowering on every rep.'),
-	ex('kb-row', 4, '8–10', 'hypertrophy', 75),
-	ex('dead-hang', 3, 'max', 'endurance', 60),
-	ex('hollow-hold', 3, '20–30 s', 'endurance', 45)
+const FULL_LEGS: [Template, Template] = [
+	[
+		ex('kb-swing', 5, '10', 'power', 60),
+		ex('double-front-squat', 4, '5–6', 'strength', 150),
+		cx('complex-legs', 4, '2 cleans + 3 squats + 1 press', 120),
+		ex('sl-rdl', 3, '8', 'hypertrophy', 60),
+		ex('hollow-hold', 2, '30 s', 'endurance', 30)
+	],
+	[
+		ex('kb-snatch', 5, '5 per arm', 'power', 60, 'Switch arms each set.', 45),
+		ex('kb-thruster', 4, '6', 'strength', 120),
+		ex('split-squat', 3, '8 per leg', 'hypertrophy', 75),
+		ex('kb-row', 3, '6–8', 'strength', 90),
+		ex('side-plank', 2, '30 s', 'endurance', 30)
+	]
+];
+const FULL_PULL: [Template, Template] = [
+	[
+		ex('pullup-negative', 3, '3', 'strength', 120, '5-second lowering on every rep.'),
+		cx('complex-upper', 4, '3 cleans + 3 presses + 5 rows', 90),
+		ex('paralette-dip', 3, '6–10', 'hypertrophy', 75),
+		ex('dead-hang', 2, 'max', 'endurance', 60),
+		ex('calf-raise-sl', 2, '15', 'endurance', 45, LIGHT_SUN),
+		ex('side-plank', 2, '30 s', 'endurance', 30)
+	],
+	[
+		ex('pullup-negative', 3, '3', 'strength', 120, '5-second lowering on every rep.'),
+		ex('turkish-getup', 2, '1 per side', 'skill', 45, undefined, 75),
+		ex('kb-row', 4, '8–10', 'hypertrophy', 75),
+		ex('kb-press', 3, '6–8', 'strength', 90),
+		ex('calf-raise-sl', 2, '15', 'endurance', 45, LIGHT_SUN),
+		ex('hollow-hold', 3, '20–30 s', 'endurance', 45)
+	]
 ];
 
+export type StrengthType = 'legs' | 'upper' | 'full-legs' | 'full-push' | 'full-pull';
+/** Session types that load the legs heavily (kept ≥ 48 h before key runs). */
+export const HEAVY_LEG_TYPES = new Set(['legs', 'full-legs']);
+
 function minutesFor(t: Template) {
-	return Math.round(t.reduce((m, e) => m + e.sets * (e.restSec + 40), 300) / 60 / 5) * 5;
+	return (
+		Math.round(t.reduce((m, e) => m + e.sets * (e.restSec + (e.workSec ?? 40)), 300) / 60 / 5) * 5
+	);
 }
 
 function withWeights(
@@ -303,7 +444,12 @@ function withWeights(
 ): PlannedExercise[] {
 	return t.map((e) => {
 		const def = EXERCISES[e.key];
-		const base = weights[e.key] ?? def?.defaultKg ?? null;
+		const follow = FOLLOWS[e.key];
+		const base =
+			weights[e.key] ??
+			(follow && weights[follow] != null ? weights[follow] : null) ??
+			def?.defaultKg ??
+			null;
 		return {
 			...e,
 			sets: lighter ? Math.max(1, e.sets - 1) : e.sets,
@@ -317,34 +463,41 @@ function withWeights(
  * use lighter bells. Returns null when the phase has no such session.
  */
 export function strengthSession(
-	type: 'legs' | 'upper' | 'push' | 'pull',
+	type: StrengthType,
 	phase: PhaseName,
 	weights: Record<string, number>,
 	recovery: boolean,
-	test?: string[]
+	test?: string[],
+	/** 0 or 1: base sessions alternate between two versions, week by week */
+	variant = 0
 ): { title: string; details: StrengthDetails } | null {
+	const full = { 'full-legs': FULL_LEGS, 'full-push': FULL_PUSH, 'full-pull': FULL_PULL } as const;
 	const t =
-		type === 'push'
-			? phase === 'base'
-				? PUSH_BASE
-				: undefined
-			: type === 'pull'
-				? phase === 'base'
-					? PULL_BASE
-					: undefined
-				: (type === 'legs' ? LEGS : UPPER)[phase];
+		type === 'legs' || type === 'upper'
+			? (type === 'legs' ? LEGS : UPPER)[phase]
+			: phase === 'base'
+				? full[type][variant % 2]
+				: undefined;
 	if (!t) return null;
 	const exercises = withWeights(t, weights, recovery);
 	const focus = [...new Set(t.map((e) => e.focus))];
 	const label = {
 		legs: 'Legs and core',
 		upper: 'Upper body: push and pull',
-		push: 'Push',
-		pull: 'Pull'
+		'full-legs': 'Full body · heavy legs',
+		'full-push': 'Full body · push focus',
+		'full-pull': 'Full body · pull focus'
 	}[type];
 	return {
 		title: `${label}${recovery ? ' (light week)' : ''}`,
-		details: { kind: 'strength', focus, minutes: minutesFor(t), exercises, test }
+		details: {
+			kind: 'strength',
+			focus,
+			minutes: minutesFor(exercises),
+			exercises,
+			test,
+			...(type.startsWith('full-') ? { variant: variant % 2 } : {})
+		}
 	};
 }
 

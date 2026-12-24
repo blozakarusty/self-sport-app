@@ -2,6 +2,9 @@
 	import { invalidateAll } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 
+	/** full: the conversation is the main thing on the page, shown open and taller */
+	let { full = false }: { full?: boolean } = $props();
+
 	interface Message {
 		id: number;
 		role: 'user' | 'assistant';
@@ -16,6 +19,7 @@
 	let busy = $state(false);
 	let error = $state('');
 	let log = $state<HTMLDivElement>();
+	let open = $state(false);
 
 	const STATUS: Record<string, string> = {
 		applied: 'Applied',
@@ -23,10 +27,6 @@
 		undone: 'Undone',
 		expired: 'Replaced by a newer proposal'
 	};
-	const EXAMPLES = [
-		'Why is there no tempo run this week?',
-		"I'm away next weekend, what should I do?"
-	];
 
 	async function scrollDown() {
 		await tick();
@@ -39,6 +39,8 @@
 		const d = await r.json();
 		enabled = d.enabled;
 		messages = d.messages;
+		// open straight away only when a change waits for your answer
+		open = full || messages.some((m) => m.status === 'pending');
 		scrollDown();
 	});
 
@@ -78,6 +80,7 @@
 			{ id: -Date.now(), role: 'user', content: value, proposal: null, status: null }
 		];
 		text = '';
+		open = true;
 		scrollDown();
 		if (!(await post({ action: 'send', text: value }))) {
 			messages = messages.slice(0, -1);
@@ -93,12 +96,35 @@
 	}
 </script>
 
-<section class="card coach">
-	<h2>Ask your coach</h2>
+<section class="card coach" class:full>
 	{#if !enabled}
-		<p class="small muted">The coach is off. Add ANTHROPIC_API_KEY to .env to turn it on.</p>
+		<p class="small muted">
+			<strong>Coach</strong> is off. Add ANTHROPIC_API_KEY to .env to turn it on.
+		</p>
 	{:else}
-		{#if messages.length}
+		<form onsubmit={send}>
+			<textarea
+				bind:value={text}
+				onkeydown={onKey}
+				rows="1"
+				maxlength="2000"
+				placeholder="Ask your coach…"
+				aria-label="Message your coach"></textarea>
+			<button class="small" disabled={busy || !text.trim()}>{busy ? 'Thinking…' : 'Send'}</button>
+			{#if messages.length}
+				<button
+					type="button"
+					class="small link"
+					aria-expanded={open}
+					onclick={() => {
+						open = !open;
+						if (open) scrollDown();
+					}}>{open ? 'Hide' : `Chat (${messages.length})`}</button
+				>
+			{/if}
+		</form>
+		{#if error}<p class="small err">{error}</p>{/if}
+		{#if open && messages.length}
 			<div class="log" bind:this={log} aria-live="polite">
 				{#each messages as m (m.id)}
 					<div class="msg {m.role}">
@@ -141,27 +167,8 @@
 				{/each}
 				{#if busy}<p class="small muted">Thinking…</p>{/if}
 			</div>
-		{:else}
-			<p class="small muted">
-				Ask about your plan or ask for a change. Changes only happen when you click Apply.
-			</p>
-			<div class="row">
-				{#each EXAMPLES as ex (ex)}
-					<button class="small" type="button" onclick={() => (text = ex)}>{ex}</button>
-				{/each}
-			</div>
+			<p class="small muted hint">Changes only happen when you click Apply.</p>
 		{/if}
-		<form onsubmit={send}>
-			<textarea
-				bind:value={text}
-				onkeydown={onKey}
-				rows="2"
-				maxlength="2000"
-				placeholder="Message your coach"
-				aria-label="Message your coach"></textarea>
-			<button class="small" disabled={busy || !text.trim()}>{busy ? 'Thinking…' : 'Send'}</button>
-		</form>
-		{#if error}<p class="small err">{error}</p>{/if}
 	{/if}
 </section>
 
@@ -169,12 +176,28 @@
 	.coach {
 		margin-bottom: 1rem;
 	}
+	.full {
+		display: flex;
+		flex-direction: column;
+	}
+	/* chat order: conversation first, the box to type in below it */
+	.full form {
+		order: 2;
+		margin-top: 0.5rem;
+	}
+	.full .err,
+	.full .hint {
+		order: 3;
+	}
+	.full .log {
+		max-height: 55vh;
+	}
 	.log {
 		display: grid;
 		gap: 0.5rem;
-		max-height: 360px;
+		max-height: 300px;
 		overflow-y: auto;
-		margin-bottom: 0.5rem;
+		margin-top: 0.5rem;
 	}
 	.msg p {
 		margin: 0;
@@ -205,21 +228,40 @@
 		align-items: center;
 		margin-top: 0.3rem;
 	}
+	.coach {
+		padding-top: 0.5rem;
+		padding-bottom: 0.5rem;
+	}
 	form {
 		display: flex;
 		gap: 0.4rem;
-		align-items: flex-end;
-		margin-top: 0.5rem;
+		align-items: center;
+	}
+	.label {
+		font-size: 0.9rem;
+	}
+	.link {
+		background: none;
+		border: none;
+		color: var(--accent);
+		padding: 0 0.2rem;
+		white-space: nowrap;
+	}
+	.hint {
+		margin: 0.3rem 0 0;
 	}
 	textarea {
 		flex: 1;
+		min-width: 0;
 		font: inherit;
 		color: inherit;
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: 8px;
 		padding: 0.4rem 0.6rem;
-		resize: vertical;
+		resize: none;
+		field-sizing: content;
+		max-height: 8rem;
 	}
 	.err {
 		color: var(--critical);

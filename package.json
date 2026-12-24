@@ -41,7 +41,9 @@
 	},
 	"dependencies": {
 		"@anthropic-ai/sdk": "^1.6.0",
-		"better-sqlite3": "^13.0.2"
+		"@garmin/fitsdk": "^21.221.0",
+		"better-sqlite3": "^13.0.2",
+		"fflate": "^0.8.3"
 	},
 	"allowScripts": {
 		"esbuild@0.28.2": true,

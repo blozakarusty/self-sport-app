@@ -195,3 +195,21 @@ export function recentFeedback(athleteId: number, limit = 3) {
 		.filter((f) => f.text)
 		.slice(0, limit);
 }
+
+/** Your most recent activity with the coach's note on it, if any yet. */
+export function latestActivity(athleteId: number) {
+	const a = db
+		.select({
+			id: activity.id,
+			name: activity.name,
+			sportType: activity.sportType,
+			startDateLocal: activity.startDateLocal,
+			distance: activity.distance,
+			movingTime: activity.movingTime
+		})
+		.from(activity)
+		.where(eq(activity.athleteId, athleteId))
+		.orderBy(desc(activity.startDateLocal))
+		.get();
+	return a ? { ...a, km: a.distance / 1000, feedback: feedbackFor(a.id) } : null;
+}

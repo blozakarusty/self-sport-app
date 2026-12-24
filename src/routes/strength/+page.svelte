@@ -48,6 +48,7 @@
 		() =>
 		async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) =>
 			update({ reset: false });
+	let nextTest = $derived(Object.values(data.nextTests).sort()[0] ?? null);
 </script>
 
 <h1>Strength</h1>
@@ -61,18 +62,20 @@
 				per week until you set a race goal){/if}
 		</p>
 		<div class="ticks">
-			{#each ['push', 'pull', 'legs'] as k (k)}
-				{@const n = thisWeek[k as 'push' | 'pull' | 'legs']}
-				<span class="tick" class:done={n > 0}
-					>{n > 0 ? '✓' : '○'} {k[0].toUpperCase() + k.slice(1)}</span
+			{#each Array.from({ length: Math.max(data.recommendedPerWeek, doneThisWeek) }, (_, i) => i) as i (i)}
+				<span class="tick" class:done={i < doneThisWeek}
+					>{i < doneThisWeek ? '✓ Done' : '○ To do'}</span
 				>
 			{/each}
 		</div>
 	</div>
-	{#if data.nextTestWeek}
+	{#if nextTest}
 		<p class="small next-test">
-			Next benchmark test: <strong>week of {shortDay(data.nextTestWeek)}</strong>
-			<span class="muted">(end of a training phase)</span>
+			Next benchmark test: <strong>{dayLabel(nextTest)}</strong>
+			<span class="muted"
+				>in your plan. Untested or missed benchmarks are planned on your next suitable session; the
+				rest are re-tested at the end of each phase.</span
+			>
 		</p>
 	{/if}
 </section>
@@ -134,6 +137,9 @@
 									· {trendText(b)}{/if}
 							{:else}
 								Not tested yet.
+							{/if}
+							{#if b.key && data.nextTests[b.key]}
+								· <strong class="due">Next test {dayLabel(data.nextTests[b.key])}</strong>
 							{/if}
 							{#if b.key === 'body-weight' && !b.results.length && data.stravaWeightKg}
 								Strava profile says {data.stravaWeightKg} kg.

@@ -9,6 +9,7 @@ import {
 	type PaceOverrides
 } from './db/schema';
 import { athleteToday, hrProfile } from './dashboard';
+import { difficultyLevel } from './engine/plan/generate';
 import { addDays } from './engine/metrics/load';
 import { weekStart } from './engine/metrics/volume';
 import { defaultRefHr, efficiencyBetween, efficiencyTrend } from './engine/performance/aerobic';
@@ -112,7 +113,10 @@ export function weeklyVdot(efforts: Effort[], today: string, weeks: number) {
  */
 export function paceTableFor(a: Athlete, fallbackVdot: number, goalPace?: number) {
 	const today = athleteToday(a.id);
-	const value = estimateVdot(athleteEfforts(a.id), today)?.value ?? fallbackVdot;
+	// plan difficulty shifts training paces by 2 VDOT points per level
+	const value =
+		(estimateVdot(athleteEfforts(a.id), today)?.value ?? fallbackVdot) +
+		2 * difficultyLevel(a.planPrefs);
 	const p = applyOverrides(trainingPaces(value), a.paceOverrides);
 	return {
 		vdot: value,

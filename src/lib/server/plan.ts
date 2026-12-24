@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { isNotNull, and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from './db';
 import {
 	activity,
@@ -22,16 +22,29 @@ import {
 	weeklyKmAverage
 } from './engine/goals/readiness';
 import {
+	baseVariant,
 	DEFAULT_PREFS,
+	difficultyLevel,
 	generatePlan,
 	planWeeks,
 	TESTS,
 	type SessionDetails
 } from './engine/plan/generate';
 import { weeklyTargets, type Step } from './engine/plan/runs';
-import { EXERCISES, FOCUS_INFO, strengthSession } from './engine/plan/strength';
+import {
+	BELLS,
+	EXERCISES,
+	FOCUS_INFO,
+	snapToBell,
+	type StrengthDetails,
+	HEAVY_LEG_TYPES,
+	strengthSession,
+	type StrengthType
+} from './engine/plan/strength';
+import { benchmarkDef } from './engine/strength/benchmarks';
 import { matchActivities, sessionStatus, summarizeWeek, type PlanItem } from './engine/plan/match';
 import { activeGoal } from './goals';
+import { forgetEvents, refreshSent } from './intervals';
 import { paceTableFor } from './performance';
 import { DETAIL_SPORTS } from './sources/strava/index';
 
@@ -75,7 +88,7 @@ function recentRuns(athleteId: number, today: string) {
 			and(
 				eq(activity.athleteId, athleteId),
 				inArray(activity.sportType, DETAIL_SPORTS),
-				gte(activity.startDateLocal, addDays(today, -60))
+				gte(activity.startDateLocal, addDays(today, -90))
 			)
 		)
 		.all();
@@ -88,6 +101,31 @@ function planInputs(a: Athlete, g: Goal) {
 	const paces = paceTableFor(a, target, goalPace);
 	const runs = recentRuns(a.id, today);
 	const t = readinessTargets(g.distance, target);
+	// harder plans: about 8% more volume and a slightly longer long run per level
+	const level = difficultyLevel(a.planPrefs);
+	const more = 1 + 0.08 * level;
+	// Where to start. A quiet spell (after an ultra, say) shouldn't reset you, so
+	// look back 12 weeks too, leaving out runs far longer than the race, and never
+	// start below what the plan already asks of you this week.
+	const roadRuns = runs.filter((r) => r.distance <= g.distance * 1.1);
+	const thisWeek = sessionsBetween(a.id, weekStart(today), addDays(weekStart(today), 6)).filter(
+		(s) => s.goalId === g.id && s.kind === 'run' && !s.optional
+	);
+	const plannedKm = thisWeek.reduce((t, s) => t + ((s.details as { km?: number }).km ?? 0), 0);
+	const plannedLong = Math.max(
+		0,
+		...thisWeek.filter((s) => s.type === 'long').map((s) => (s.details as { km: number }).km)
+	);
+	const baseKm = Math.max(
+		weeklyKmAverage(runs, today),
+		weeklyKmAverage(roadRuns, today, 12),
+		plannedKm
+	);
+	const baseLong = Math.max(
+		Math.round(longestRoadRun(runs, today, g.distance) * 0.9),
+		Math.round(longestRoadRun(runs, today, g.distance, 84) * 0.9),
+		plannedLong
+	);
 	return {
 		today,
 		paces,
@@ -96,10 +134,10 @@ function planInputs(a: Athlete, g: Goal) {
 			raceDay: g.date,
 			raceKm: g.distance / 1000,
 			phases: macroPhases(g.startDate, g.date, g.distance),
-			startKm: weeklyKmAverage(runs, today),
-			startLongKm: Math.max(12, Math.round(longestRoadRun(runs, today, g.distance) * 0.9)),
-			peakKm: t.peakWeeklyKm,
-			peakLongKm: t.longRunKm,
+			startKm: Math.round(baseKm * more),
+			startLongKm: Math.max(12, baseLong + Math.max(0, level)),
+			peakKm: Math.round(t.peakWeeklyKm * more),
+			peakLongKm: Math.min(35, t.longRunKm + 2 * level),
 			paces: paces.table,
 			prefs: prefsFor(a),
 			pullupMax: latestPullups(a.id),
@@ -130,6 +168,23 @@ export function regeneratePlan(a: Athlete) {
 		.filter((s) => s.moved || s.skipped);
 	const keptKeys = new Set(kept.map((s) => `${s.week}:${s.type}`));
 	const { sessions } = generatePlan(input);
+	// Runs already on Garmin get new ids: remove the old events, re-send those dates
+	const onGarmin = db
+		.select({ date: planSession.date, eventId: planSession.intervalsEventId })
+		.from(planSession)
+		.where(
+			and(
+				eq(planSession.athleteId, a.id),
+				gte(planSession.date, today),
+				isNotNull(planSession.intervalsEventId)
+			)
+		)
+		.all();
+	const resendDates = new Set(onGarmin.map((r) => r.date));
+	const resend = (date: string, kind: string) =>
+		kind === 'run' && resendDates.has(date)
+			? { intervalsEventId: 'pending', intervalsHash: null }
+			: { intervalsEventId: null, intervalsHash: null };
 	db.transaction((tx) => {
 		tx.delete(planSession)
 			.where(and(eq(planSession.athleteId, a.id), gte(planSession.date, today)))
@@ -137,70 +192,255 @@ export function regeneratePlan(a: Athlete) {
 		// sessions from goals that are no longer active go too
 		for (const s of kept) {
 			const { id: _id, ...rest } = s;
-			tx.insert(planSession).values(rest).run();
+			tx.insert(planSession)
+				.values({ ...rest, ...resend(s.date, s.kind) })
+				.run();
 		}
 		for (const s of sessions) {
 			if (keptKeys.has(`${s.week}:${s.type}`)) continue;
 			tx.insert(planSession)
-				.values({ ...s, athleteId: a.id, goalId: g.id })
+				.values({ ...s, athleteId: a.id, goalId: g.id, ...resend(s.date, s.kind) })
 				.run();
 		}
 		// adjusted sessions are gone, so earlier reviews can no longer be undone
 		tx.update(planRevision).set({ before: null }).where(eq(planRevision.athleteId, a.id)).run();
 	});
+	forgetEvents(onGarmin.flatMap((r) => (r.eventId && r.eventId !== 'pending' ? [r.eventId] : [])));
+	if (resendDates.size) void refreshSent(a).catch((e) => console.warn('[intervals]', e.message));
 	return sessions.length;
 }
 
 /**
- * Convert base-phase weeks of an already generated plan to push/legs/pull.
- * In place, because regenerating would reset volume from recent mileage.
- * Does nothing once no base-phase "upper" sessions remain ahead.
+ * Bring base-phase strength in an existing plan up to date, in place (a full
+ * regeneration would reset volume from recent mileage). Older plans had
+ * upper/push/pull/legs sessions; the base phase is now three full-body
+ * sessions. Moves and skips are kept. Does nothing once converted.
  */
+const BASE_CONVERSION: Record<string, StrengthType> = {
+	legs: 'full-legs',
+	push: 'full-push',
+	pull: 'full-pull',
+	upper: 'full-pull'
+};
+
 export function convertBaseStrength(a: Athlete) {
 	const g = activeGoal(a.id);
 	if (!g) return 0;
 	const today = athleteToday(a.id);
-	const upper = sessionsBetween(a.id, today, g.date).filter(
-		(s) => s.type === 'upper' && s.phase === 'base'
+	const ahead = sessionsBetween(a.id, today, g.date);
+	// old push/pull/legs sessions, and full-body ones from before the A/B versions
+	const old = ahead.filter(
+		(s) =>
+			s.phase === 'base' &&
+			s.kind === 'strength' &&
+			(s.type in BASE_CONVERSION ||
+				(s.type.startsWith('full-') && (s.details as StrengthDetails).variant === undefined))
 	);
-	if (!upper.length) return 0;
+	if (!old.length) return 0;
 	const weights = weightsFor(a.id);
 	const flags = new Map(
 		planWeeks(macroPhases(g.startDate, g.date, g.distance)).map((w) => [w.monday, w])
 	);
+	const session = (type: StrengthType, monday: string, week: number, test?: string[]) => {
+		const w = flags.get(monday);
+		return strengthSession(
+			type,
+			'base',
+			weights,
+			!!w?.recovery,
+			test ?? (w?.test ? TESTS[type] : undefined),
+			baseVariant(week)
+		)!;
+	};
 	db.transaction((tx) => {
-		for (const s of upper) {
-			const monday = weekStart(s.date);
-			const w = flags.get(monday);
-			const session = (type: 'push' | 'pull') =>
-				strengthSession(type, 'base', weights, !!w?.recovery, w?.test ? TESTS[type] : undefined)!;
-			const pull = session('pull');
+		for (const s of old) {
+			const type = BASE_CONVERSION[s.type] ?? (s.type as StrengthType);
+			const next = session(type, weekStart(s.date), s.week, (s.details as StrengthDetails).test);
 			tx.update(planSession)
-				.set({ type: 'pull', title: pull.title, details: pull.details })
+				.set({ type, title: next.title, details: next.details })
 				.where(eq(planSession.id, s.id))
 				.run();
+		}
+		// Plans from before Tuesday sessions existed get one added
+		const weeks = new Set(old.filter((s) => s.type === 'upper').map((s) => weekStart(s.date)));
+		for (const monday of weeks) {
 			const tuesday = addDays(monday, 1);
-			if (tuesday >= today) {
-				const push = session('push');
-				tx.insert(planSession)
-					.values({
-						athleteId: a.id,
-						goalId: g.id,
-						date: tuesday,
-						kind: 'strength',
-						type: 'push',
-						title: push.title,
-						optional: false,
-						key: false,
-						details: push.details,
-						phase: 'base',
-						week: s.week
-					})
-					.run();
-			}
+			if (tuesday < today) continue;
+			const week = old.find((s) => weekStart(s.date) === monday)!.week;
+			const push = session('full-push', monday, week);
+			tx.insert(planSession)
+				.values({
+					athleteId: a.id,
+					goalId: g.id,
+					date: tuesday,
+					kind: 'strength',
+					type: 'full-push',
+					title: push.title,
+					optional: false,
+					key: false,
+					details: push.details,
+					phase: 'base',
+					week
+				})
+				.run();
 		}
 	});
-	return upper.length;
+	return old.length;
+}
+
+/**
+ * Sets your working weight for one exercise and updates it in every strength
+ * session from today on (light weeks use the lighter bell). Past sessions keep
+ * what they prescribed.
+ */
+export function setWorkingWeight(a: Athlete, exercise: string, kg: number) {
+	if (!EXERCISES[exercise] || !BELLS.includes(kg)) return 0;
+	const today = athleteToday(a.id);
+	const ahead = db
+		.select()
+		.from(planSession)
+		.where(
+			and(
+				eq(planSession.athleteId, a.id),
+				eq(planSession.kind, 'strength'),
+				gte(planSession.date, today)
+			)
+		)
+		.all();
+	let changed = 0;
+	db.transaction((tx) => {
+		tx.insert(workingWeight)
+			.values({ athleteId: a.id, exercise, kg })
+			.onConflictDoUpdate({
+				target: [workingWeight.athleteId, workingWeight.exercise],
+				set: { kg, updatedAt: new Date() }
+			})
+			.run();
+		for (const s of ahead) {
+			const d = s.details as StrengthDetails;
+			if (!d.exercises?.some((e) => e.key === exercise && e.kg != null)) continue;
+			const light = s.title.includes('light week');
+			const exercises = d.exercises.map((e) =>
+				e.key === exercise && e.kg != null ? { ...e, kg: light ? snapToBell(kg * 0.8) : kg } : e
+			);
+			tx.update(planSession)
+				.set({ details: { ...d, exercises } })
+				.where(eq(planSession.id, s.id))
+				.run();
+			changed++;
+		}
+	});
+	return changed;
+}
+
+/** Strength session types a benchmark can be tested in, by category. */
+const TEST_TYPES: Record<string, string[]> = {
+	pull: ['full-pull', 'upper'],
+	push: ['full-push', 'upper'],
+	legs: ['full-legs', 'legs'],
+	core: ['full-push', 'upper', 'full-legs', 'legs']
+};
+
+/**
+ * Keeps benchmark tests in the plan. A benchmark is due when it has never been
+ * tested, or when a planned test passed without a result logged after it. A due
+ * test with nothing planned in the next two weeks goes on the next suitable
+ * strength session, so a missed test simply comes back.
+ */
+export function planBenchmarkTests(a: Athlete) {
+	const g = activeGoal(a.id);
+	if (!g) return 0;
+	const today = athleteToday(a.id);
+	const rows = db.select().from(benchmark).where(eq(benchmark.athleteId, a.id)).all();
+	if (!rows.length) return 0;
+	const lastResult = new Map<number, string>();
+	for (const r of db
+		.select()
+		.from(benchmarkResult)
+		.where(
+			inArray(
+				benchmarkResult.benchmarkId,
+				rows.map((b) => b.id)
+			)
+		)
+		.all())
+		if ((lastResult.get(r.benchmarkId) ?? '') < r.date) lastResult.set(r.benchmarkId, r.date);
+
+	const strength = sessionsBetween(a.id, g.startDate, g.date).filter((s) => s.kind === 'strength');
+	const testsOf = (s: (typeof strength)[number]) =>
+		((s.details as { test?: string[] }).test ?? []) as string[];
+	// today's session only counts while it hasn't been done
+	const doneToday = db
+		.select({ id: activity.id })
+		.from(activity)
+		.where(
+			and(
+				eq(activity.athleteId, a.id),
+				gte(activity.startDateLocal, today),
+				lte(activity.startDateLocal, `${today}T23:59:59`),
+				inArray(activity.sportType, ['WeightTraining', 'Workout', 'Crossfit'])
+			)
+		)
+		.get();
+	const ahead = strength.filter(
+		(s) => !s.skipped && (s.date > today || (s.date === today && !doneToday))
+	);
+	const horizon = addDays(today, 14);
+
+	const add = new Map<number, string[]>();
+	const strip = new Map<number, string[]>();
+	for (const b of rows) {
+		const done = lastResult.get(b.id);
+		// just tested: drop extra tests of it planned in the next three weeks
+		if (done)
+			for (const s of ahead)
+				if (s.date <= addDays(done, 21) && testsOf(s).includes(b.key ?? ''))
+					strip.set(s.id, [...(strip.get(s.id) ?? []), b.key!]);
+	}
+	for (const b of rows) {
+		const types = TEST_TYPES[b.category];
+		if (!types || !b.key) continue;
+		const last = lastResult.get(b.id);
+		const missed = strength.some(
+			(s) => s.date < today && testsOf(s).includes(b.key!) && (!last || s.date > last)
+		);
+		if (last && !missed) continue;
+		const planned = ahead.some(
+			(s) => s.date <= horizon && (testsOf(s).includes(b.key!) || add.get(s.id)?.includes(b.key!))
+		);
+		if (planned) continue;
+		const slot = ahead.find((s) => types.includes(s.type));
+		if (slot) add.set(slot.id, [...(add.get(slot.id) ?? []), b.key]);
+	}
+	const ids = new Set([...add.keys(), ...strip.keys()]);
+	if (!ids.size) return 0;
+	db.transaction((tx) => {
+		for (const id of ids) {
+			const s = strength.find((x) => x.id === id)!;
+			const test = [...testsOf(s), ...(add.get(id) ?? [])].filter(
+				(k) => !strip.get(id)?.includes(k)
+			);
+			const details = { ...(s.details as object), test: test.length ? test : undefined };
+			tx.update(planSession)
+				.set({ details: details as SessionDetails })
+				.where(eq(planSession.id, id))
+				.run();
+		}
+	});
+	return ids.size;
+}
+
+/** The next planned test date for each benchmark key. */
+export function nextBenchmarkTests(a: Athlete): Record<string, string> {
+	const g = activeGoal(a.id);
+	if (!g) return {};
+	const today = athleteToday(a.id);
+	const out: Record<string, string> = {};
+	for (const s of sessionsBetween(a.id, today, g.date)) {
+		if (s.kind !== 'strength' || s.skipped) continue;
+		for (const k of (s.details as { test?: string[] }).test ?? []) out[k] ??= s.date;
+	}
+	return out;
 }
 
 export function hasPlan(athleteId: number, goalId: number) {
@@ -280,7 +520,8 @@ function resolveDetails(d: SessionDetails, paces: ReturnType<typeof paceTableFor
 				focusLabel: FOCUS_INFO[e.focus].label,
 				focusTip: FOCUS_INFO[e.focus].tip
 			})),
-			focusInfo: d.focus.map((f) => ({ key: f, ...FOCUS_INFO[f] }))
+			focusInfo: d.focus.map((f) => ({ key: f, ...FOCUS_INFO[f] })),
+			testNames: (d.test ?? []).map((k) => benchmarkDef(k)?.name ?? k)
 		};
 	}
 	return d;
@@ -330,6 +571,7 @@ const toItem = (s: ReturnType<typeof sessionsBetween>[number]): PlanItem => ({
 	optional: s.optional,
 	key: s.key,
 	skipped: s.skipped,
+	unmatched: s.unmatched ?? undefined,
 	km: (s.details as SessionDetails).kind === 'run' ? (s.details as { km: number }).km : undefined
 });
 
@@ -339,10 +581,15 @@ export function getWeek(a: Athlete, monday: string) {
 	const g = activeGoal(a.id);
 	const sunday = addDays(monday, 6);
 	const rows = sessionsBetween(a.id, monday, sunday);
-	// look one day either side so moved activities still match
-	const acts = activitiesBetween(a.id, addDays(monday, -1), addDays(sunday, 1));
 	const items = rows.map(toItem);
-	const matched = matchActivities(items, acts);
+	// Match together with the weeks around it: an activity can match a session a
+	// day off, so Sunday's long run must be claimed by Sunday's session before
+	// Monday's easy run can look at it.
+	const acts = activitiesBetween(a.id, addDays(monday, -7), addDays(sunday, 7));
+	const matched = matchActivities(
+		sessionsBetween(a.id, addDays(monday, -7), addDays(sunday, 7)).map(toItem),
+		acts
+	);
 	const paces = paceTableFor(
 		a,
 		g ? requiredVdot(g.distance, g.targetTime) : 45,
@@ -381,6 +628,8 @@ export function getWeek(a: Athlete, monday: string) {
 							key: s.key,
 							moved: s.moved,
 							skipped: s.skipped,
+							unlinked: s.unmatched?.length ?? 0,
+							onGarmin: !!s.intervalsEventId,
 							status: sessionStatus(toItem(s), !!m, today),
 							activity: m
 								? { id: m.id, name: m.name, km: m.distance / 1000, movingTime: m.movingTime }
@@ -422,7 +671,7 @@ export function weekWarnings(
 		const today = active(days[i]);
 		const tomorrow = active(days[i + 1]);
 		const nextKey = tomorrow.find((s) => s.key);
-		if (nextKey && today.some((s) => s.type === 'legs')) {
+		if (nextKey && today.some((s) => HEAVY_LEG_TYPES.has(s.type))) {
 			warnings.push(
 				`Legs on ${days[i].date} is the day before “${nextKey.title}”; heavy legs can blunt that session.`
 			);

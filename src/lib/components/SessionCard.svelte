@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
 	import { duration } from '#lib/format.ts';
 
 	// Shape produced by getWeek() in src/lib/server/plan.ts
@@ -18,6 +19,7 @@
 		key: boolean;
 		skipped: boolean;
 		moved: boolean;
+		onGarmin?: boolean;
 		status: 'done' | 'skipped' | 'missed' | 'planned' | 'today';
 		activity: { id: string; name: string; km: number; movingTime: number } | null;
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,6 +38,84 @@
 
 	let st = $derived(STATUS[s.status]);
 	let showTip = $state<string | null>(null);
+
+	// Mark strength and tennis done without a Strava recording
+	const completable = $derived(
+		(s.kind === 'strength' || s.kind === 'leisure') &&
+			!s.skipped &&
+			(s.status === 'today' || s.status === 'missed')
+	);
+	const loggedInApp = $derived(s.status === 'done' && !!s.activity?.id.startsWith('app:'));
+	let logging = $state(false);
+	let minutes = $state(0);
+	let rpe = $state('6');
+	let busy = $state(false);
+	let error = $state('');
+	const EFFORT = [
+		[3, 'easy'],
+		[5, 'moderate'],
+		[6, 'somewhat hard'],
+		[7, 'hard'],
+		[8, 'very hard'],
+		[10, 'max']
+	] as const;
+
+	function startLog() {
+		minutes = s.details.minutes ?? 60;
+		rpe = s.kind === 'leisure' ? '5' : '6';
+		error = '';
+		logging = true;
+	}
+
+	// Change a working weight; every session from today on follows
+	const BELLS = [8, 12, 16, 20, 24];
+	const editWeights = $derived(s.status === 'today' || s.status === 'planned');
+	const lightWeek = $derived(s.title.includes('light week'));
+	let weightNote = $state('');
+	async function setWeight(exercise: string, kg: number) {
+		busy = true;
+		error = '';
+		try {
+			const r = await fetch('/api/weight', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ exercise, kg })
+			});
+			if (!r.ok) {
+				error = 'Could not save the weight. Try again.';
+				return;
+			}
+			const d = await r.json();
+			weightNote = `Saved: ${kg} kg from now on, in ${d.updated} upcoming session${d.updated === 1 ? '' : 's'}.`;
+			await invalidateAll();
+		} catch {
+			error = 'Could not reach the app. Is it running?';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function call(method: 'POST' | 'DELETE', body?: object) {
+		busy = true;
+		error = '';
+		try {
+			const r = await fetch(`/api/session/${s.id}/complete`, {
+				method,
+				headers: { 'content-type': 'application/json' },
+				body: body ? JSON.stringify(body) : undefined
+			});
+			if (!r.ok) {
+				error = (await r.json().catch(() => null))?.message ?? 'Could not save. Try again.';
+				return;
+			}
+			logging = false;
+			await invalidateAll();
+		} catch {
+			error = 'Could not reach the app. Is it running?';
+		} finally {
+			busy = false;
+		}
+	}
 </script>
 
 {#snippet steps(list: ResolvedStep[])}
@@ -63,8 +143,12 @@
 		<span class="title">
 			{s.title}
 			{#if s.key}<span class="tag key">key</span>{/if}
+			{#if s.details.test?.length}<span class="tag test-tag">test</span>{/if}
 			{#if s.optional}<span class="tag">optional</span>{/if}
 			{#if s.moved}<span class="tag">moved</span>{/if}
+			{#if s.onGarmin && !s.skipped}<span class="tag" title="Sent to Garmin via intervals.icu"
+					>on Garmin</span
+				>{/if}
 		</span>
 		{#if st && !(s.optional && s.status === 'missed')}
 			<span class="status {st.cls}"><b>{st.icon}</b> {st.label}</span>
@@ -72,7 +156,14 @@
 	</summary>
 
 	<div class="body">
-		{#if s.activity}
+		{#if loggedInApp && s.activity}
+			<div class="actions">
+				<span class="small">✓ Logged in the app · {duration(s.activity.movingTime)}</span>
+				<button class="small" type="button" disabled={busy} onclick={() => call('DELETE')}
+					>Undo</button
+				>
+			</div>
+		{:else if s.activity}
 			<p class="small">
 				<a href="/activities/{encodeURIComponent(s.activity.id)}">{s.activity.name}</a>
 				<span class="muted"
@@ -90,14 +181,22 @@
 				≈ {s.details.km} km{#if s.details.progression}
 					· {s.details.progression}{/if}
 			</p>
+			{#if s.status === 'planned' || s.status === 'today'}
+				<p class="small garmin">
+					<a href="/api/workout/{s.id}" download>Download for Garmin (.FIT)</a>
+					<span class="muted">· copy it to the watch's GARMIN/NewFiles folder over USB</span>
+				</p>
+			{/if}
 		{:else if s.details.kind === 'strength'}
 			{#if s.details.test?.length}
 				<p class="small test">
-					Test day: do the benchmark tests first (fresh), log them on Strength, then a lighter
-					version of this session.
+					<strong>Benchmark test:</strong>
+					{s.details.testNames.join(', ')}. Do these first while fresh, log them on
+					<a href="/strength">Strength</a>, then a lighter version of this session.
 				</p>
 			{/if}
 			<div class="focus">
+				<span class="small muted">What each exercise trains:</span>
 				{#each s.details.focusInfo as f (f.key)}
 					<button
 						type="button"
@@ -112,19 +211,32 @@
 			</div>
 			{#if showTip}
 				{@const f = s.details.focusInfo.find((x: { key: string }) => x.key === showTip)}
-				<p class="small tip">{f.label}: {f.tip}</p>
+				<p class="small tip">
+					{f.label}: {f.tip}
+					<span class="muted">Highlighted below.</span>
+				</p>
 			{/if}
 			<table class="exercises">
 				<tbody>
 					{#each s.details.exercises as e (e.key)}
-						<tr>
+						<tr class:dim={showTip && e.focus !== showTip} class:hit={showTip === e.focus}>
 							<td>
 								<span title={e.cue}>{e.name}</span>
 								{#if e.note}<div class="small muted">{e.note}</div>{/if}
 							</td>
 							<td class="num">{e.sets} × {e.reps}</td>
 							<td class="num"
-								>{e.kg ? `${e.kg} kg` : 'BW'}{#if e.kg && e.loadNote}<div class="small muted">
+								>{#if e.kg && editWeights}<select
+										class="kg"
+										value={String(e.kg)}
+										disabled={busy}
+										aria-label="Weight for {e.name}"
+										onchange={(ev) => setWeight(e.key, Number(ev.currentTarget.value))}
+									>
+										{#each BELLS as b (b)}<option value={String(b)}>{b}</option>{/each}
+									</select> kg{:else}{e.kg ? `${e.kg} kg` : 'BW'}{/if}{#if e.kg && e.loadNote}<div
+										class="small muted"
+									>
 										{e.loadNote}
 									</div>{/if}</td
 							>
@@ -137,9 +249,12 @@
 					{/each}
 				</tbody>
 			</table>
+			{#if weightNote}<p class="small secondary">{weightNote}</p>{/if}
 			<p class="small muted">
-				Go up a bell when you hit the top of the rep range in every set. Hover an exercise for a
-				cue.
+				Go up a bell when you hit the top of the rep range in every set{#if editWeights}; change a
+					weight here and all upcoming sessions follow{#if lightWeek}
+						(light weeks use one bell lighter, so pick your normal weight){/if}{/if}. Hover an
+				exercise for a cue.
 			</p>
 		{:else if s.details.kind === 'gtg'}
 			<p class="small">{s.details.note}</p>
@@ -151,6 +266,33 @@
 			<p class="small muted">{s.details.note}</p>
 		{/if}
 
+		{#if completable && !logging}
+			<div class="actions">
+				<button class="small primary" type="button" onclick={startLog}>Mark done</button>
+				<span class="small muted">No Strava recording needed.</span>
+			</div>
+		{:else if logging}
+			<form
+				class="log-done"
+				onsubmit={(e) => {
+					e.preventDefault();
+					call('POST', { minutes, rpe: Number(rpe) });
+				}}
+			>
+				<label class="small"
+					>Minutes <input type="number" min="5" max="300" step="5" bind:value={minutes} /></label
+				>
+				<label class="small"
+					>Effort
+					<select bind:value={rpe}>
+						{#each EFFORT as [v, label] (v)}<option value={String(v)}>{v} · {label}</option>{/each}
+					</select></label
+				>
+				<button class="small primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+				<button class="small" type="button" onclick={() => (logging = false)}>Cancel</button>
+			</form>
+		{/if}
+		{#if error}<p class="small err">{error}</p>{/if}
 		{#if actions}<div class="actions">{@render actions()}</div>{/if}
 	</div>
 </details>
@@ -271,6 +413,10 @@
 		border-radius: 6px;
 		padding: 0.35rem 0.5rem;
 	}
+	.test-tag {
+		border-color: var(--series-1);
+		color: var(--series-1);
+	}
 	.test {
 		color: var(--ink);
 		background: var(--series-1-wash);
@@ -283,15 +429,40 @@
 		white-space: normal;
 		vertical-align: top;
 	}
+	.exercises {
+		width: 100%;
+	}
 	.exercises td:first-child {
-		min-width: 9rem;
+		min-width: 7rem;
+	}
+	.exercises tr.dim {
+		opacity: 0.4;
+	}
+	.exercises tr.hit td {
+		background: var(--page);
 	}
 	.focus-dot {
 		font-size: 0.7rem;
 		color: var(--ink-2);
-		white-space: nowrap;
 		cursor: help;
 		border-bottom: 1px dotted var(--muted);
+	}
+	select.kg {
+		font-size: 0.8rem;
+		padding: 0.1rem 0.2rem;
+	}
+	.log-done {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem 0.75rem;
+		align-items: center;
+		margin-top: 0.5rem;
+	}
+	.log-done input {
+		width: 4.5rem;
+	}
+	.err {
+		color: var(--critical);
 	}
 	.actions {
 		display: flex;

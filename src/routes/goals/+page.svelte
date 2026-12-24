@@ -108,8 +108,8 @@
 	<section class="card">
 		<h2>Readiness</h2>
 		<p class="small muted">
-			The other things a {v.goal.name.toLowerCase()} needs, against common guidelines for your goal. The
-			marker shows where you'd typically be by now.
+			Your running since the plan started, against what your plan has asked for so far. Today's
+			sessions count once you've done them.
 		</p>
 		<div class="readiness">
 			{#each v.readiness as r (r.key)}
@@ -118,14 +118,17 @@
 						<span>{r.label}</span>
 						<span
 							><strong>{fmtKm(r.value)}</strong>
-							<span class="muted">of {r.target} {r.unit}</span></span
+							<span class="muted"
+								>{r.target > 0
+									? `of ${r.target} ${r.unit} planned`
+									: `${r.unit}, nothing planned yet`}</span
+							></span
 						>
 					</div>
 					<ProgressBar
 						min={0}
-						max={r.target}
-						value={r.value}
-						expected={r.expected || null}
+						max={Math.max(r.target, 0.1)}
+						value={r.target > 0 ? r.value : null}
 						label="{r.label}: {fmtKm(r.value)} of {r.target} {r.unit}"
 					/>
 					<div class="small muted">{r.note}</div>

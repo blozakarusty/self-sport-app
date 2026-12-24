@@ -1,0 +1,1 @@
+ALTER TABLE `plan_session` ADD `unmatched` text;
