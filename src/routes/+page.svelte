@@ -76,25 +76,47 @@
 
 	{#if data.brief}
 		{@const b = data.brief}
-		<section class="card lockin">
-			<h2>{b.headline}</h2>
-			<ul>
-				{#each b.why as w, i (i)}<li>{w}</li>{/each}
-			</ul>
+		<section class="card overview">
+			<div class="pt-head">
+				<h2>{b.headline}</h2>
+				<a class="small" href="/plan">Plan →</a>
+			</div>
+			<p class="small secondary position">
+				{b.position}
+				{#if b.status}<span class="pill {b.status.tone}">{b.status.label}</span>{/if}
+			</p>
+			{#if b.summary}<p>{b.summary}</p>{/if}
+			{#if b.goalCheck}
+				<p class="small secondary">{b.goalCheck} <a href="/goals">Review your goal →</a></p>
+			{/if}
+			{#if b.actions.length}
+				<h3>{b.weekLabel}</h3>
+				<ul>
+					{#each b.actions as a (a.kind)}
+						<li class:done={a.done}>
+							<span class="tick" aria-hidden="true">{a.done ? '✓' : ''}</span>
+							<div>
+								<strong>{a.label}</strong>
+								{#each a.sessions as s, i (s.id)}<span class={s.state}
+										>{i ? ' · ' : ' '}{s.text}{s.state === 'done'
+											? ' ✓'
+											: s.state === 'missed'
+												? ' missed'
+												: ''}</span
+									>{/each}
+								{#if a.hint}<div class="small secondary">{a.hint}</div>{/if}
+							</div>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if b.ifTight}<p class="small secondary">{b.ifTight}</p>{/if}
+		</section>
+	{:else}
+		<section class="card">
+			<span class="secondary">No race goal yet.</span> <a href="/goals">Set a goal →</a>
 		</section>
 	{/if}
-
-	<section class="card focus">
-		<div class="pt-head">
-			<h2>Focus this week</h2>
-			<a class="small" href="/plan">Plan →</a>
-		</div>
-		{#if data.brief?.focus.length}
-			<ol>
-				{#each data.brief.focus as f, i (i)}<li>{f}</li>{/each}
-			</ol>
-		{/if}
-	</section>
 
 	<section class="card today">
 		<div class="pt-head">
@@ -205,19 +227,68 @@
 	h2 {
 		margin: 0;
 	}
-	.lockin {
+	.overview {
+		display: grid;
+		gap: 0.6rem;
 		border-left: 4px solid var(--accent);
 	}
-	.lockin h2 {
+	.overview h2 {
 		font-size: 1.15rem;
 	}
-	.lockin ul,
-	.focus ol {
-		margin: 0.5rem 0 0;
-		padding-left: 1.2rem;
-		display: grid;
-		gap: 0.35rem;
+	.overview h3 {
+		margin: 0;
+		padding-top: 0.6rem;
+		border-top: 1px solid var(--border);
 		font-size: 0.92rem;
+	}
+	.overview p,
+	.overview ul {
+		margin: 0;
+	}
+	.overview .position {
+		margin-top: -0.4rem;
+	}
+	.overview ul {
+		padding: 0;
+		list-style: none;
+		display: grid;
+		gap: 0.5rem;
+	}
+	.overview li {
+		display: flex;
+		gap: 0.6rem;
+	}
+	.overview .done,
+	.overview .missed {
+		color: var(--muted);
+	}
+	.tick {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 1.1rem;
+		height: 1.1rem;
+		margin-top: 0.15rem;
+		border: 1.5px solid var(--axis);
+		border-radius: 50%;
+		font-size: 0.7rem;
+		font-weight: 700;
+	}
+	.done .tick {
+		background: var(--good);
+		border-color: var(--good);
+		color: #fff;
+	}
+	.pill {
+		display: inline-block;
+		margin-left: 0.3rem;
+		padding: 0 0.5rem;
+		border: 1px solid var(--good);
+		border-radius: 999px;
+		color: var(--ink);
+	}
+	.pill.warning {
+		border-color: var(--warning);
 	}
 	.today {
 		display: grid;
