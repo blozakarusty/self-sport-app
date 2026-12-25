@@ -2,7 +2,6 @@
 	import { deserialize, enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { dragToDay } from '#lib/actions/dragToDay.ts';
-	import CoachChat from '#lib/components/CoachChat.svelte';
 	import SessionCard from '#lib/components/SessionCard.svelte';
 	import { dayLabel, shortDay } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -277,8 +276,6 @@
 				it on.
 			</p>{/if}
 	</details>
-
-	<CoachChat />
 
 	<section class="days">
 		{#each w.days as d (d.date)}

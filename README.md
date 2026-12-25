@@ -21,8 +21,8 @@ and will build adaptive running + strength plans. Design: [docs/ARCHITECTURE.md]
   every review can be undone. Set `ANTHROPIC_API_KEY` to add the optional Claude coach, which explains the
   week and can fine-tune volume within limits; a weekly numeric summary (no activity names or GPS) is sent
   to Anthropic
-- **Coach chat:** ask about your plan on Today or Plan, or ask for a change. Claude looks up your real
-  sessions and proposes changes that the planner validates; nothing changes until you click Apply, and
+- **Coach chat:** on Today, talk through your goal, the plan and this week's focus, or ask for a change.
+  Claude sees the overview card, looks up your real sessions and proposes changes that the planner validates; nothing changes until you click Apply, and
   applied changes can be undone. Needs `ANTHROPIC_API_KEY`; plan and training summaries are sent to Anthropic
 - **Session feedback:** after each sync, a short coach note on new sessions from the last 3 days (at most
   3 per sync), on Today and the activity page. Needs `ANTHROPIC_API_KEY`

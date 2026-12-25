@@ -4,6 +4,7 @@ import { db } from '#lib/server/db/index.ts';
 import { goal } from '#lib/server/db/schema.ts';
 import { athleteToday } from '#lib/server/dashboard.ts';
 import { activeGoal, getGoalView } from '#lib/server/goals.ts';
+import { parseGoalTime } from '#lib/server/engine/goals/readiness.ts';
 import { regeneratePlan } from '#lib/server/plan.ts';
 import { planSession } from '#lib/server/db/schema.ts';
 import { gte } from 'drizzle-orm';
@@ -25,22 +26,6 @@ const DISTANCES: Record<string, number> = {
 	half: 21097.5,
 	marathon: 42195
 };
-
-/** "3:20", "3:20:00", "45:30" (mm:ss when the first part ≥ 10 and there are 2 parts) */
-function parseGoalTime(raw: string, distance: number): number | null {
-	const parts = raw.trim().split(':').map(Number);
-	if (parts.some((p) => !Number.isFinite(p) || p < 0)) return null;
-	let sec: number;
-	if (parts.length === 3) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
-	else if (parts.length === 2) {
-		// "3:20" for a marathon means hours:minutes; "22:30" for a 5K means minutes:seconds
-		sec =
-			distance >= 20_000 && parts[0] < 10
-				? parts[0] * 3600 + parts[1] * 60
-				: parts[0] * 60 + parts[1];
-	} else return null;
-	return sec > 0 ? sec : null;
-}
 
 function parseGoalForm(form: FormData) {
 	const kind = String(form.get('kind') ?? 'marathon');

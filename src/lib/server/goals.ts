@@ -8,6 +8,7 @@ import { estimateVdot, predictTime } from './engine/performance/vdot';
 import { macroPhases, PHASE_INFO, phaseOn, planWeek } from './engine/goals/phases';
 import {
 	expectedVdot,
+	goalOutlook,
 	goalPaceKm,
 	goalStatus,
 	longestRoadRun,
@@ -164,7 +165,16 @@ export function getGoalView(a: Athlete) {
 			target,
 			expected,
 			status: current != null && expected != null ? goalStatus(current, expected) : null,
-			predicted: current != null ? predictTime(current, g.distance) : null
+			predicted: current != null ? predictTime(current, g.distance) : null,
+			outlook:
+				current != null
+					? goalOutlook(
+							current,
+							target,
+							g.distance,
+							(Date.parse(taperStart) - Date.parse(today)) / 864e5
+						)
+					: null
 		},
 		path,
 		readiness

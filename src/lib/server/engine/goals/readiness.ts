@@ -5,11 +5,27 @@
  */
 import { addDays, dayOf } from '../metrics/load';
 import { RUN_SPORTS } from '../metrics/volume';
-import { vdot } from '../performance/vdot';
+import { predictTime, vdot } from '../performance/vdot';
 import type { Phase } from './phases';
 
 export function requiredVdot(distance: number, targetTime: number): number {
 	return vdot(distance, targetTime);
+}
+
+/** "3:20", "3:20:00", "45:30" (mm:ss when the first part ≥ 10 and there are 2 parts) */
+export function parseGoalTime(raw: string, distance: number): number | null {
+	const parts = raw.trim().split(':').map(Number);
+	if (parts.some((p) => !Number.isFinite(p) || p < 0)) return null;
+	let sec: number;
+	if (parts.length === 3) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+	else if (parts.length === 2) {
+		// "3:20" for a marathon means hours:minutes; "22:30" for a 5K means minutes:seconds
+		sec =
+			distance >= 20_000 && parts[0] < 10
+				? parts[0] * 3600 + parts[1] * 60
+				: parts[0] * 60 + parts[1];
+	} else return null;
+	return sec > 0 ? sec : null;
 }
 
 /**
@@ -36,6 +52,45 @@ export function goalStatus(current: number, expected: number): GoalStatus {
 	if (diff > 0.5) return 'ahead';
 	if (diff >= -0.3) return 'on-track';
 	return 'behind';
+}
+
+/**
+ * Needing more than this many VDOT points a week makes a goal a long shot.
+ * Rule of thumb: trained runners gain about 1 point every 4 to 6 weeks.
+ */
+export const MAX_GAIN_PER_WEEK = 0.35;
+
+export interface GoalOutlook {
+	/** VDOT points still to gain; 0 when you are already there */
+	gap: number;
+	weeksToTaper: number;
+	/** points a week needed until the taper; null once the taper has started */
+	gainPerWeek: number | null;
+	longShot: boolean;
+	/** race times (s) if you gain 1 point every 4 and every 6 weeks */
+	likely: { fast: number; slow: number };
+}
+
+/** What a goal asks of you between now and the taper, and what steady training would give. */
+export function goalOutlook(
+	current: number,
+	target: number,
+	distance: number,
+	daysToTaper: number
+): GoalOutlook {
+	const weeks = Math.max(0, daysToTaper / 7);
+	const gap = Math.max(0, target - current);
+	const gainPerWeek = weeks > 0 ? gap / weeks : null;
+	return {
+		gap,
+		weeksToTaper: weeks,
+		gainPerWeek,
+		longShot: gap >= 1.5 && (gainPerWeek == null || gainPerWeek > MAX_GAIN_PER_WEEK),
+		likely: {
+			fast: predictTime(current + weeks / 4, distance),
+			slow: predictTime(current + weeks / 6, distance)
+		}
+	};
 }
 
 export interface ReadinessTargets {
