@@ -5,7 +5,7 @@
 import { addDays, dayOf } from '../metrics/load';
 import { weekStart } from '../metrics/volume';
 
-export type Category = 'push' | 'pull' | 'legs' | 'core' | 'body';
+export type Category = 'push' | 'pull' | 'legs' | 'core' | 'balance' | 'mobility' | 'body';
 
 export interface BenchmarkDef {
 	key: string;
@@ -134,6 +134,24 @@ export const BENCHMARK_LIBRARY: BenchmarkDef[] = [
 		better: 'higher',
 		how: 'Lower back pressed down, arms and legs long and low.',
 		target: { ratio: 1.5, min: 45, max: 90 }
+	},
+	{
+		key: 'balance-closed',
+		name: 'Single-leg stand, eyes closed (weaker leg)',
+		category: 'balance',
+		unit: 's',
+		better: 'higher',
+		how: 'Barefoot, hands on hips, next to a wall. Stop when the other foot touches down or you hop. Best of three.',
+		target: { fixed: 30 }
+	},
+	{
+		key: 'knee-to-wall',
+		name: 'Knee to wall (stiffer ankle)',
+		category: 'mobility',
+		unit: 'cm',
+		better: 'higher',
+		how: 'Farthest distance from big toe to wall where your knee still touches it with the heel down.',
+		target: { fixed: 12 }
 	},
 	{
 		key: 'body-weight',

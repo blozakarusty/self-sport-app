@@ -224,6 +224,9 @@
 							<td>
 								<span title={e.cue}>{e.name}</span>
 								{#if e.note}<div class="small muted">{e.note}</div>{/if}
+								{#if ['mobility', 'balance', 'core'].includes(e.focus)}<div class="small muted">
+										{e.cue}
+									</div>{/if}
 							</td>
 							<td class="num">{e.sets} × {e.reps}</td>
 							<td class="num"

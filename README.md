@@ -13,7 +13,8 @@ and will build adaptive running + strength plans. Design: [docs/ARCHITECTURE.md]
 - **Plan:** a week-by-week plan to race day inside the macro phases. Runs follow progression ladders
   (strides and fartlek → threshold and intervals → goal-pace work; long runs with goal-pace finishes),
   paces come from your current fitness; goal-pace work starts at your current race pace and moves to goal
-  pace as you get fitter. Strength: legs and core on Thursday, upper body on the weekend,
+  pace as you get fitter. Strength: mobility, core and balance first with a few loaded
+  sets, or strength first (choose on Strength),
   with sets × rep ranges, your kettlebells and a focus tag per exercise; grease-the-groove pull-ups on
   weekdays. Strava activities are matched to sessions; move or skip sessions with rule warnings; season
   overview of planned vs actual km
@@ -38,6 +39,8 @@ and will build adaptive running + strength plans. Design: [docs/ARCHITECTURE.md]
 - **Goals:** a race goal (distance, date, target time) with the VDOT it needs, a progress bar against an
   "expected by now" path, readiness bars (weekly volume, longest road run, km at goal pace) and macro
   phases (base → build → peak → taper) with running and strength focus per phase
+- **Nutrition:** log your weight against a goal, see where a sensible deficit lands you by race day, and get
+  calories and macros per day that follow your planned training. Estimates only; no food logging
 - **Strength:** working weights per exercise (they feed the plan); tag Strava strength sessions as push / pull / legs with an effort score (session RPE turns
   into training load); benchmarks such as strict pull-ups (target 10), push-ups, KB swings, pistols,
   plank and body weight, with suggested targets and re-tests at the end of each phase

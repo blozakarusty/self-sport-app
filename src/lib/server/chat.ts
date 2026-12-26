@@ -36,11 +36,18 @@ For questions about the goal, call get_goal, and pass target_time to compare ano
 
 Look up the facts with the tools before answering, and refer to real sessions and dates. Phase descriptions are general: before saying when a type of session starts or stops, check the actual weeks with get_week. Reply in short, plain, warm prose without markdown. Explain the reasoning behind the plan honestly, including when something is a limitation of how the app works.
 
-Their training: Monday, Wednesday and Friday runs, a weekend long run, tennis on Tuesday as leisure. Equipment: kettlebells 8 to 24 kg in pairs, bodyweight, paralettes and a pull-up bar. The terrain is flat, so never prescribe hills. They tend to skip double days. Base phase strength is three 45-minute full-body sessions: Tuesday (push focus, light legs), Thursday (heavy legs), and the free weekend day (pull focus, light legs); pull-ups are also practised as grease the groove.
+Their training: Monday, Wednesday and Friday runs, a weekend long run, tennis on Tuesday as leisure. Equipment: kettlebells 8 to 24 kg in pairs, bodyweight, paralettes and a pull-up bar. The terrain is flat, so never prescribe hills. They tend to skip double days. Pull-ups are also practised as grease the groove.
 
 To change the plan, call propose_changes. Nothing changes until the athlete clicks Apply, so say it is a proposal and never claim it is done. Keep heavy legs at least 48 hours before key runs. Take care with sudden increases. If propose_changes returns errors, fix them or explain the limit. Propose only what they asked for, and don't propose changes when they only want to talk something through.
 
 You give training guidance, not medical advice. For pain, illness or injury, suggest easing off and seeing a professional, and never diagnose.`;
+
+const STRENGTH_STYLE = {
+	mobility:
+		'Their sessions next to running put mobility, core and balance first, with only a few loaded sets to keep muscle: core and mobility on Tuesday (base phase only), balance and leg strength on Thursday, mobility and balance on the free weekend day. They chose this over pure strength; they can switch back on the Strength page.',
+	strength:
+		'Their sessions next to running put strength first. Base phase: three 45-minute full-body sessions on Tuesday (push focus, light legs), Thursday (heavy legs) and the free weekend day (pull focus, light legs). Later phases: legs on Thursday and upper body on the free weekend day.'
+};
 
 const TOOLS: Anthropic.Beta.Messages.BetaTool[] = [
 	{
@@ -366,7 +373,7 @@ export async function sendChat(a: Athlete, text: string) {
 		const state: { proposal: ChatProposal | null } = { proposal: null };
 		const brief = getBrief(a);
 		const system =
-			`${SYSTEM}\n\nToday is ${athleteToday(a.id)}.` +
+			`${SYSTEM}\n\n${STRENGTH_STYLE[prefsFor(a).strengthStyle ?? 'mobility']}\n\nToday is ${athleteToday(a.id)}.` +
 			(brief ? `\n\nThe overview card now shows:\n${briefText(brief)}` : '');
 		let reply = '';
 		for (let turn = 0; turn < MAX_TURNS; turn++) {
