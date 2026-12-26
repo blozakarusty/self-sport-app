@@ -97,8 +97,7 @@ function recentRuns(athleteId: number, today: string) {
 function planInputs(a: Athlete, g: Goal) {
 	const today = athleteToday(a.id);
 	const target = requiredVdot(g.distance, g.targetTime);
-	const goalPace = g.targetTime / (g.distance / 1000);
-	const paces = paceTableFor(a, target, goalPace);
+	const paces = paceTableFor(a, g);
 	const runs = recentRuns(a.id, today);
 	const t = readinessTargets(g.distance, target);
 	// harder plans: about 8% more volume and a slightly longer long run per level
@@ -503,12 +502,28 @@ function resolveSteps(steps: Step[], paces: ReturnType<typeof paceTableFor>): Re
 					: sec
 						? `${fmtPace(sec)} /km`
 						: null;
-		return { label: `${STEP_LABEL[s.kind] ?? s.kind} ${amount} · ${PACE_LABEL[s.pace]}`, pace };
+		const name =
+			s.pace === 'goal' && paces.easedFrom
+				? 'goal pace, eased to your fitness'
+				: PACE_LABEL[s.pace];
+		return { label: `${STEP_LABEL[s.kind] ?? s.kind} ${amount} · ${name}`, pace };
 	});
 }
 
+const hasGoalPace = (steps: Step[]): boolean =>
+	steps.some((s) => (s.kind === 'repeat' ? hasGoalPace(s.steps) : s.pace === 'goal'));
+
 function resolveDetails(d: SessionDetails, paces: ReturnType<typeof paceTableFor>) {
-	if (d.kind === 'run') return { ...d, resolved: resolveSteps(d.steps, paces) };
+	if (d.kind === 'run') {
+		const eased = paces.easedFrom && hasGoalPace(d.steps);
+		return {
+			...d,
+			resolved: resolveSteps(d.steps, paces),
+			paceNote: eased
+				? `Your goal pace is ${fmtPace(paces.easedFrom!)} /km. This starts at your current race pace and speeds up as you get fitter.`
+				: null
+		};
+	}
 	if (d.kind === 'strength') {
 		return {
 			...d,
@@ -590,11 +605,7 @@ export function getWeek(a: Athlete, monday: string) {
 		sessionsBetween(a.id, addDays(monday, -7), addDays(sunday, 7)).map(toItem),
 		acts
 	);
-	const paces = paceTableFor(
-		a,
-		g ? requiredVdot(g.distance, g.targetTime) : 45,
-		g ? g.targetTime / (g.distance / 1000) : undefined
-	);
+	const paces = paceTableFor(a, g);
 	const weekActs = acts.filter(
 		(x) => dayOf(x.startDateLocal) >= monday && dayOf(x.startDateLocal) <= sunday
 	);

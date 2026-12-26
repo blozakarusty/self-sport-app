@@ -190,7 +190,8 @@ export function buildBrief(i: BriefInput): Brief {
 			key,
 			(s) => `${s.title} (${weekday(s.date)})`,
 			(open) => {
-				if (open.some((s) => s.type === 'race')) return 'Start controlled; stick to goal pace.';
+				if (open.some((s) => s.type === 'race'))
+					return 'Start controlled, at the pace in your plan.';
 				if (gap === 'load') return 'Stop early if your legs feel heavy.';
 				return open.every((s) => s.easy)
 					? 'The priority this week. Relaxed, at a pace you can talk.'

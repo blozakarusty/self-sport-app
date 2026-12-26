@@ -203,10 +203,11 @@
 </section>
 
 <section class="card">
-	<h2>Race results &amp; time trials</h2>
+	<h2>Race results &amp; threshold</h2>
 	<p class="small muted">
 		Add an all-out effort that isn't in Strava's best efforts (e.g. a trail race or track session).
-		It counts toward your VDOT for 120 days.
+		Or add the lactate threshold pace from your watch. Your best recent entry sets your VDOT, and
+		with it every pace and prediction; it fades slowly and counts for 120 days.
 	</p>
 	{#if data.manual.length}
 		<table>
@@ -221,8 +222,13 @@
 					<tr>
 						<td>{dayLabel(m.date)} {m.date.slice(0, 4)}</td>
 						<td>{m.name}</td>
-						<td class="num">{(m.distance / 1000).toFixed(2)} km</td>
-						<td class="num">{raceTime(m.time)}</td>
+						{#if m.kind === 'threshold'}
+							<td class="num">–</td>
+							<td class="num">{paceStr(m.time)} /km</td>
+						{:else}
+							<td class="num">{(m.distance / 1000).toFixed(2)} km</td>
+							<td class="num">{raceTime(m.time)}</td>
+						{/if}
 						<td>
 							<form method="POST" action="?/deleteResult" use:enhance>
 								<input type="hidden" name="id" value={m.id} />
@@ -239,8 +245,21 @@
 		<label>Name <input name="name" placeholder="Parkrun" /></label>
 		<label>Distance (km) <input name="km" inputmode="decimal" placeholder="5" required /></label>
 		<label>Time <input name="time" placeholder="19:58" required /></label>
-		<button>Add</button>
+		<button>Add result</button>
 	</form>
+	<form method="POST" action="?/addThreshold" use:enhance class="inline-form">
+		<label>
+			Measured on <input type="date" name="date" max={data.today} value={data.today} required />
+		</label>
+		<label>Threshold /km <input name="pace" placeholder="4:49" required /></label>
+		<button>Add threshold</button>
+	</form>
+	{#if data.paceOverrides.threshold}
+		<p class="small muted">
+			You also have a fixed threshold pace of {paceStr(data.paceOverrides.threshold)} under Override paces.
+			Clear it to let the pace follow your fitness.
+		</p>
+	{/if}
 	{#if form?.resultError}<p class="small error">{form.resultError}</p>{/if}
 </section>
 

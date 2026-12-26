@@ -8,11 +8,12 @@ and will build adaptive running + strength plans. Design: [docs/ARCHITECTURE.md]
 - **Today:** fitness / fatigue / form, acute:chronic ratio, weekly running volume, running fitness summary
 - **Activities:** list plus a detail page with splits, laps and best efforts
 - **Performance:** VDOT estimate, Daniels training paces (overridable), race predictions, pace at easy HR
-  trend, personal records by year, manually entered race results
+  trend, personal records by year, manually entered race results and lactate threshold pace
 - **Insights:** hours per month by sport, running intensity mix, longest run per week, load by sport
 - **Plan:** a week-by-week plan to race day inside the macro phases. Runs follow progression ladders
   (strides and fartlek → threshold and intervals → goal-pace work; long runs with goal-pace finishes),
-  paces come from your current fitness. Strength: legs and core on Thursday, upper body on the weekend,
+  paces come from your current fitness; goal-pace work starts at your current race pace and moves to goal
+  pace as you get fitter. Strength: legs and core on Thursday, upper body on the weekend,
   with sets × rep ranges, your kettlebells and a focus tag per exercise; grease-the-groove pull-ups on
   weekdays. Strava activities are matched to sessions; move or skip sessions with rule warnings; season
   overview of planned vs actual km

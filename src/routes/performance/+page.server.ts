@@ -70,6 +70,27 @@ export const actions: Actions = {
 		return { resultSaved: true };
 	},
 
+	addThreshold: async ({ locals, request }) => {
+		if (!locals.athlete) return fail(401);
+		const form = await request.formData();
+		const date = String(form.get('date') ?? '');
+		const pace = parsePace(form.get('pace'));
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(400, { resultError: 'Pick a date.' });
+		if (pace == null || pace === 'invalid')
+			return fail(400, { resultError: 'Threshold pace must look like 4:49.' });
+		db.insert(performance)
+			.values({
+				athleteId: locals.athlete.id,
+				date,
+				name: 'Lactate threshold',
+				kind: 'threshold',
+				distance: 1000,
+				time: pace
+			})
+			.run();
+		return { resultSaved: true };
+	},
+
 	deleteResult: async ({ locals, request }) => {
 		if (!locals.athlete) return fail(401);
 		const id = Number((await request.formData()).get('id'));

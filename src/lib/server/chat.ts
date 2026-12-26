@@ -32,7 +32,7 @@ const SYSTEM = `You are the coach inside Fulcrum, this athlete's personal runnin
 
 The card's current content is given below. Build on it instead of repeating it, and if the data leads you to a different view, say so and explain why.
 
-For questions about the goal, call get_goal, and pass target_time to compare another race time. Be honest when a goal is out of reach: say what is likely and what would have to change. The likely times are a rule of thumb, not a promise. You cannot change the goal itself; they do that on the Goals page.
+For questions about the goal, call get_goal, and pass target_time to compare another race time. Be honest when a goal is out of reach: say what is likely and what would have to change. The likely times are a rule of thumb, not a promise. Goal-pace work in the plan runs at their current race pace until their fitness reaches the goal, so it never becomes threshold work; the pace moves on by itself as they get fitter. You cannot change the goal itself; they do that on the Goals page.
 
 Look up the facts with the tools before answering, and refer to real sessions and dates. Phase descriptions are general: before saying when a type of session starts or stops, check the actual weeks with get_week. Reply in short, plain, warm prose without markdown. Explain the reasoning behind the plan honestly, including when something is a limitation of how the app works.
 
@@ -110,11 +110,7 @@ function validationContext(a: Athlete) {
 	const g = activeGoal(a.id);
 	if (!g) return null;
 	const today = athleteToday(a.id);
-	const paces = paceTableFor(
-		a,
-		requiredVdot(g.distance, g.targetTime),
-		g.targetTime / (g.distance / 1000)
-	);
+	const paces = paceTableFor(a, g);
 	const rows: ProposalRow[] = sessionsBetween(a.id, today, g.date);
 	return { today, raceDay: g.date, paces: paces.table, rows };
 }
@@ -269,9 +265,7 @@ function runTool(
 	}
 	if (name === 'get_training_status') {
 		const g = activeGoal(a.id);
-		const paces = g
-			? paceTableFor(a, requiredVdot(g.distance, g.targetTime), g.targetTime / (g.distance / 1000))
-			: null;
+		const paces = g ? paceTableFor(a, g) : null;
 		const s = getStrength(a);
 		const d = getDashboard(a);
 		return {
@@ -280,6 +274,7 @@ function runTool(
 			vdot: currentVdot(a)?.value,
 			target_vdot: g && requiredVdot(g.distance, g.targetTime),
 			paces_sec_per_km: paces?.table,
+			goal_pace_held_back_from: paces?.easedFrom,
 			latest_review: latestRevision(a.id),
 			benchmarks: s.benchmarks.map((b) => ({
 				name: b.name,

@@ -5,6 +5,7 @@ import {
 	goalPaceKmIn,
 	planToDate,
 	goalPaceKm,
+	trainingGoalPace,
 	goalStatus,
 	longestRoadRun,
 	rampShare,
@@ -136,6 +137,22 @@ describe('readiness', () => {
 			]
 		});
 		expect(goalPaceKm([r], '2026-11-06', 284)).toBeCloseTo(10);
+	});
+
+	it('counts goal work done at an eased pace, but not easy running', () => {
+		const r = run('2026-11-01', 16, {
+			laps: [
+				{ distance: 10000, movingTime: 10 * 350 },
+				{ distance: 6000, movingTime: 6 * 308 }
+			]
+		});
+		expect(goalPaceKm([r], '2026-11-06', 284)).toBe(0);
+		expect(goalPaceKm([r], '2026-11-06', 284, 28, 316)).toBeCloseTo(6);
+	});
+
+	it('holds goal pace back to current race pace, never past the goal', () => {
+		expect(trainingGoalPace(284, 308)).toBe(308);
+		expect(trainingGoalPace(284, 280)).toBe(284);
 	});
 });
 

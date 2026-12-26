@@ -177,6 +177,7 @@
 		{#if s.details.kind === 'run'}
 			<p class="small secondary">{s.details.purpose}</p>
 			{@render steps(s.details.resolved)}
+			{#if s.details.paceNote}<p class="small secondary">{s.details.paceNote}</p>{/if}
 			<p class="small muted">
 				≈ {s.details.km} km{#if s.details.progression}
 					· {s.details.progression}{/if}

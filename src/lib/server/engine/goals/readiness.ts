@@ -184,8 +184,26 @@ export function longestRoadRun(
 		.reduce((m, r) => Math.max(m, r.distance / 1000), 0);
 }
 
-/** Km run within ±3% of goal pace, counted from laps, else per-km splits. */
-export function goalPaceKm(runs: RunLike[], today: string, goalPace: number, days = 28): number {
+/**
+ * Pace (s/km) for goal-pace work: your race pace at current fitness until that
+ * reaches the goal. A goal well ahead of your fitness would otherwise put long
+ * blocks at or above threshold effort.
+ */
+export function trainingGoalPace(goalPace: number, currentRacePace: number): number {
+	return Math.max(goalPace, currentRacePace);
+}
+
+/**
+ * Km run at goal pace ±3%, counted from laps, else per-km splits. `slowest` is
+ * the eased pace goal work was prescribed at, so those kilometres count too.
+ */
+export function goalPaceKm(
+	runs: RunLike[],
+	today: string,
+	goalPace: number,
+	days = 28,
+	slowest = goalPace
+): number {
 	const from = addDays(today, -days + 1);
 	let km = 0;
 	for (const r of runs) {
@@ -195,7 +213,7 @@ export function goalPaceKm(runs: RunLike[], today: string, goalPace: number, day
 		for (const s of segs ?? []) {
 			if (s.distance < 200 || s.movingTime <= 0) continue;
 			const pace = s.movingTime / (s.distance / 1000);
-			if (Math.abs(pace - goalPace) / goalPace <= 0.03) km += s.distance / 1000;
+			if (pace >= goalPace * 0.97 && pace <= slowest * 1.03) km += s.distance / 1000;
 		}
 	}
 	return km;

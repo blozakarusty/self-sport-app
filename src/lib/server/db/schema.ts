@@ -144,7 +144,10 @@ export const bestEffort = sqliteTable(
 	(t) => [index('best_effort_athlete_name_idx').on(t.athleteId, t.name)]
 );
 
-/** Race or time-trial results entered by hand; they take part in the fitness estimate. */
+/**
+ * Race or time-trial results and lactate threshold paces entered by hand; they
+ * take part in the fitness estimate. A threshold is stored as its time over 1 km.
+ */
 export const performance = sqliteTable('performance', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	athleteId: integer('athlete_id')
@@ -152,6 +155,9 @@ export const performance = sqliteTable('performance', {
 		.references(() => athlete.id, { onDelete: 'cascade' }),
 	date: text('date').notNull(), // YYYY-MM-DD
 	name: text('name').notNull(),
+	kind: text('kind', { enum: ['result', 'threshold'] })
+		.notNull()
+		.default('result'),
 	distance: real('distance').notNull(), // m
 	time: integer('time').notNull(), // s
 	...timestamps

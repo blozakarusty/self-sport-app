@@ -2,7 +2,6 @@ import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import { db } from './db';
 import { planSession, type Athlete } from './db/schema';
 import { athleteToday } from './dashboard';
-import { requiredVdot } from './engine/goals/readiness';
 import type { FitPaces, WeekRun } from './engine/plan/fit';
 import type { RunDetails } from './engine/plan/runs';
 import { addDays } from './engine/metrics/load';
@@ -11,12 +10,7 @@ import { paceTableFor } from './performance';
 
 /** Training paces for workout files, from your fitness right now. */
 export function fitPacesFor(a: Athlete): FitPaces {
-	const g = activeGoal(a.id);
-	const paces = paceTableFor(
-		a,
-		g ? requiredVdot(g.distance, g.targetTime) : 45,
-		g ? g.targetTime / (g.distance / 1000) : undefined
-	);
+	const paces = paceTableFor(a, activeGoal(a.id));
 	return { table: paces.table, easyRange: paces.easyRange };
 }
 
