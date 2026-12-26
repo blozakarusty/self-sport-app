@@ -7,6 +7,7 @@ import { addDays } from '#lib/server/engine/metrics/load.ts';
 import { weekStart } from '#lib/server/engine/metrics/volume.ts';
 import { activeGoal } from '#lib/server/goals.ts';
 import {
+	applyStrengthStyle,
 	convertBaseStrength,
 	planBenchmarkTests,
 	getSeason,
@@ -28,6 +29,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	if (!g) return { goal: null };
 	if (!hasPlan(a.id, g.id)) regeneratePlan(a);
 	convertBaseStrength(a);
+	applyStrengthStyle(a);
 	planBenchmarkTests(a);
 
 	const today = athleteToday(a.id);
@@ -143,7 +145,12 @@ export const actions: Actions = {
 		const longRunDay = form.get('longRunDay') === 'sat' ? 'sat' : 'sun';
 		const optionalExtraRun = form.get('optionalExtraRun') === 'on';
 		const difficulty = difficultyLevel({ difficulty: Number(form.get('difficulty') ?? 0) });
-		const planPrefs = { longRunDay, optionalExtraRun, difficulty } as const;
+		const planPrefs = {
+			...prefsFor(locals.athlete),
+			longRunDay,
+			optionalExtraRun,
+			difficulty
+		} as const;
 		db.update(athlete).set({ planPrefs }).where(eq(athlete.id, locals.athlete.id)).run();
 		regeneratePlan({ ...locals.athlete, planPrefs });
 		keepGarminInStep({ ...locals.athlete, planPrefs });

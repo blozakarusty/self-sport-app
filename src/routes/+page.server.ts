@@ -7,6 +7,7 @@ import { activityCount } from '#lib/server/sources/strava/index.ts';
 import { latestActivity } from '#lib/server/feedback.ts';
 import { getBrief } from '#lib/server/brief.ts';
 import {
+	applyStrengthStyle,
 	convertBaseStrength,
 	planBenchmarkTests,
 	getUpcoming,
@@ -22,6 +23,7 @@ function upcomingFor(a: NonNullable<App.Locals['athlete']>) {
 	if (!g) return null;
 	if (!hasPlan(a.id, g.id)) regeneratePlan(a);
 	convertBaseStrength(a);
+	applyStrengthStyle(a);
 	planBenchmarkTests(a);
 	return getUpcoming(a);
 }

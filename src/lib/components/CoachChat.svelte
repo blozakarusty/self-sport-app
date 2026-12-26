@@ -2,8 +2,8 @@
 	import { invalidateAll } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 
-	/** full: the conversation is the main thing on the page, shown open and taller */
-	let { full = false }: { full?: boolean } = $props();
+	/** questions: one-click starters, shown while the conversation is closed */
+	let { questions = [] }: { questions?: string[] } = $props();
 
 	interface Message {
 		id: number;
@@ -40,7 +40,7 @@
 		enabled = d.enabled;
 		messages = d.messages;
 		// open straight away only when a change waits for your answer
-		open = full || messages.some((m) => m.status === 'pending');
+		open = messages.some((m) => m.status === 'pending');
 		scrollDown();
 	});
 
@@ -70,9 +70,8 @@
 		}
 	}
 
-	async function send(e?: SubmitEvent) {
-		e?.preventDefault();
-		const value = text.trim();
+	async function send(value: string) {
+		value = value.trim();
 		if (!value || busy) return;
 		// show the question straight away; the answer can take a little while
 		messages = [
@@ -91,24 +90,37 @@
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Enter' && !e.shiftKey) {
 			e.preventDefault();
-			send();
+			send(text);
 		}
 	}
 </script>
 
-<section class="card coach" class:full>
+<section class="card coach">
 	{#if !enabled}
 		<p class="small muted">
 			<strong>Coach</strong> is off. Add ANTHROPIC_API_KEY to .env to turn it on.
 		</p>
 	{:else}
-		<form onsubmit={send}>
+		<h2>Ask the coach</h2>
+		{#if !open && questions.length}
+			<div class="questions">
+				{#each questions as q (q)}
+					<button class="small" disabled={busy} onclick={() => send(q)}>{q}</button>
+				{/each}
+			</div>
+		{/if}
+		<form
+			onsubmit={(e) => {
+				e.preventDefault();
+				send(text);
+			}}
+		>
 			<textarea
 				bind:value={text}
 				onkeydown={onKey}
 				rows="1"
 				maxlength="2000"
-				placeholder="Ask your coach…"
+				placeholder="Your goal, the plan, this week’s focus…"
 				aria-label="Message your coach"></textarea>
 			<button class="small" disabled={busy || !text.trim()}>{busy ? 'Thinking…' : 'Send'}</button>
 			{#if messages.length}
@@ -174,30 +186,37 @@
 
 <style>
 	.coach {
-		margin-bottom: 1rem;
-	}
-	.full {
 		display: flex;
 		flex-direction: column;
+		gap: 0.6rem;
+		margin-bottom: 1rem;
+	}
+	h2 {
+		margin: 0;
+	}
+	.questions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+	}
+	.questions button {
+		border-radius: 999px;
+		padding: 0.25rem 0.75rem;
 	}
 	/* chat order: conversation first, the box to type in below it */
-	.full form {
+	form {
 		order: 2;
-		margin-top: 0.5rem;
 	}
-	.full .err,
-	.full .hint {
+	.err,
+	.hint {
 		order: 3;
-	}
-	.full .log {
-		max-height: 55vh;
+		margin: 0;
 	}
 	.log {
 		display: grid;
 		gap: 0.5rem;
-		max-height: 300px;
+		max-height: 50vh;
 		overflow-y: auto;
-		margin-top: 0.5rem;
 	}
 	.msg p {
 		margin: 0;
@@ -228,17 +247,10 @@
 		align-items: center;
 		margin-top: 0.3rem;
 	}
-	.coach {
-		padding-top: 0.5rem;
-		padding-bottom: 0.5rem;
-	}
 	form {
 		display: flex;
 		gap: 0.4rem;
 		align-items: center;
-	}
-	.label {
-		font-size: 0.9rem;
 	}
 	.link {
 		background: none;
@@ -246,9 +258,6 @@
 		color: var(--accent);
 		padding: 0 0.2rem;
 		white-space: nowrap;
-	}
-	.hint {
-		margin: 0.3rem 0 0;
 	}
 	textarea {
 		flex: 1;

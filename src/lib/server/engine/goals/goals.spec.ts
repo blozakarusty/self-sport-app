@@ -5,12 +5,15 @@ import {
 	goalPaceKmIn,
 	planToDate,
 	goalPaceKm,
+	trainingGoalPace,
 	goalStatus,
 	longestRoadRun,
 	rampShare,
 	readinessTargets,
 	requiredVdot,
-	weeklyKmAverage
+	weeklyKmAverage,
+	goalOutlook,
+	parseGoalTime
 } from './readiness';
 
 describe('macroPhases', () => {
@@ -135,6 +138,22 @@ describe('readiness', () => {
 		});
 		expect(goalPaceKm([r], '2026-11-06', 284)).toBeCloseTo(10);
 	});
+
+	it('counts goal work done at an eased pace, but not easy running', () => {
+		const r = run('2026-11-01', 16, {
+			laps: [
+				{ distance: 10000, movingTime: 10 * 350 },
+				{ distance: 6000, movingTime: 6 * 308 }
+			]
+		});
+		expect(goalPaceKm([r], '2026-11-06', 284)).toBe(0);
+		expect(goalPaceKm([r], '2026-11-06', 284, 28, 316)).toBeCloseTo(6);
+	});
+
+	it('holds goal pace back to current race pace, never past the goal', () => {
+		expect(trainingGoalPace(284, 308)).toBe(308);
+		expect(trainingGoalPace(284, 280)).toBe(284);
+	});
 });
 
 describe('planToDate', () => {
@@ -199,5 +218,29 @@ describe('planToDate', () => {
 				300
 			)
 		).toBe(4);
+	});
+});
+
+describe('goalOutlook', () => {
+	it('flags a goal that needs faster gains than usual', () => {
+		const o = goalOutlook(41.6, 47.2, 42195, 91);
+		expect(o.gainPerWeek).toBeCloseTo(0.43, 2);
+		expect(o.longShot).toBe(true);
+		expect(o.likely.fast).toBeLessThan(o.likely.slow);
+		expect(o.likely.fast).toBeGreaterThan(12000);
+	});
+	it('is relaxed about reachable goals and handles the taper', () => {
+		expect(goalOutlook(45, 47.2, 42195, 91).longShot).toBe(false);
+		expect(goalOutlook(48, 47.2, 42195, 91)).toMatchObject({ gap: 0, longShot: false });
+		expect(goalOutlook(41.6, 47.2, 42195, -3)).toMatchObject({ gainPerWeek: null, longShot: true });
+	});
+});
+
+describe('parseGoalTime', () => {
+	it('reads hours for long races and minutes for short ones', () => {
+		expect(parseGoalTime('3:20:00', 42195)).toBe(12000);
+		expect(parseGoalTime('3:20', 42195)).toBe(12000);
+		expect(parseGoalTime('22:30', 5000)).toBe(1350);
+		expect(parseGoalTime('fast', 5000)).toBeNull();
 	});
 });

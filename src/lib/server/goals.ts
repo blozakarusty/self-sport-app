@@ -8,6 +8,7 @@ import { estimateVdot, predictTime } from './engine/performance/vdot';
 import { macroPhases, PHASE_INFO, phaseOn, planWeek } from './engine/goals/phases';
 import {
 	expectedVdot,
+	goalOutlook,
 	goalPaceKm,
 	goalStatus,
 	longestRoadRun,
@@ -98,6 +99,9 @@ export function getGoalView(a: Athlete) {
 		.all();
 	const targets = readinessTargets(g.distance, target);
 	const goalPace = g.targetTime / (g.distance / 1000);
+	// goal work is prescribed at your race pace of the moment, so count from the slowest of those
+	const lowest = Math.min(start ?? target, current ?? target);
+	const slowestGoalPace = Math.max(goalPace, predictTime(lowest, g.distance) / (g.distance / 1000));
 	const sinceStart = Math.round((Date.parse(today) - Date.parse(g.startDate)) / 864e5) + 1;
 	// once you've run today, today's planned run counts too
 	const ranToday = runs.some((r) => r.startDateLocal.startsWith(today));
@@ -145,11 +149,11 @@ export function getGoalView(a: Athlete) {
 			key: 'goalpace',
 			label: 'Km at goal pace since your plan started',
 			unit: 'km',
-			value: goalPaceKm(runs, today, goalPace, sinceStart),
+			value: goalPaceKm(runs, today, goalPace, sinceStart, slowestGoalPace),
 			target: Math.round(planned.goalPaceKm),
 			note: planned.firstGoalPace
 				? `Goal-pace work starts on ${day(planned.firstGoalPace)}.`
-				: 'Laps or km splits within 3% of goal pace.'
+				: 'Laps or km splits at goal pace, or at the eased pace your plan starts from.'
 		}
 	];
 
@@ -164,7 +168,16 @@ export function getGoalView(a: Athlete) {
 			target,
 			expected,
 			status: current != null && expected != null ? goalStatus(current, expected) : null,
-			predicted: current != null ? predictTime(current, g.distance) : null
+			predicted: current != null ? predictTime(current, g.distance) : null,
+			outlook:
+				current != null
+					? goalOutlook(
+							current,
+							target,
+							g.distance,
+							(Date.parse(taperStart) - Date.parse(today)) / 864e5
+						)
+					: null
 		},
 		path,
 		readiness

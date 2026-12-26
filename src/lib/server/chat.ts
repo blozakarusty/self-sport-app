@@ -11,11 +11,13 @@ import {
 	type ProposalRow,
 	type SessionPatch
 } from './engine/adapt/proposal';
-import { requiredVdot } from './engine/goals/readiness';
+import { goalOutlook, parseGoalTime, requiredVdot } from './engine/goals/readiness';
+import { briefText } from './engine/brief/brief';
 import { addDays } from './engine/metrics/load';
 import { weekStart } from './engine/metrics/volume';
 import { raceTime } from '../format';
-import { activeGoal, goalTimeline } from './goals';
+import { getBrief } from './brief';
+import { activeGoal, getGoalView, goalTimeline } from './goals';
 import { currentVdot, paceTableFor } from './performance';
 import { getSeason, getWeek, prefsFor, sessionsBetween, weekWarnings } from './plan';
 import { getStrength } from './strength';
@@ -26,17 +28,39 @@ const inProgress = new Set<number>();
 
 export const chatEnabled = !!ANTHROPIC_API_KEY;
 
-const SYSTEM = `You are the coach inside Fulcrum, this athlete's personal running and strength training app. Answer questions about their plan and adapt it when they ask.
+const SYSTEM = `You are the coach inside Fulcrum, this athlete's personal running and strength training app. You talk with them on the home page, below an overview card that shows where they are in the plan, the main gap and this week's focus. The conversation is about the big picture: the race goal and whether it is realistic, progress toward it, the phases, the balance of the weeks, and what to focus on. Go into single sessions only when they ask.
+
+The card's current content is given below. Build on it instead of repeating it, and if the data leads you to a different view, say so and explain why.
+
+For questions about the goal, call get_goal, and pass target_time to compare another race time. Be honest when a goal is out of reach: say what is likely and what would have to change. The likely times are a rule of thumb, not a promise. Goal-pace work in the plan runs at their current race pace until their fitness reaches the goal, so it never becomes threshold work; the pace moves on by itself as they get fitter. You cannot change the goal itself; they do that on the Goals page.
 
 Look up the facts with the tools before answering, and refer to real sessions and dates. Phase descriptions are general: before saying when a type of session starts or stops, check the actual weeks with get_week. Reply in short, plain, warm prose without markdown. Explain the reasoning behind the plan honestly, including when something is a limitation of how the app works.
 
-Their training: Monday, Wednesday and Friday runs, a weekend long run, tennis on Tuesday as leisure. Equipment: kettlebells 8 to 24 kg in pairs, bodyweight, paralettes and a pull-up bar. The terrain is flat, so never prescribe hills. They tend to skip double days. Base phase strength is three 45-minute full-body sessions: Tuesday (push focus, light legs), Thursday (heavy legs), and the free weekend day (pull focus, light legs); pull-ups are also practised as grease the groove.
+Their training: Monday, Wednesday and Friday runs, a weekend long run, tennis on Tuesday as leisure. Equipment: kettlebells 8 to 24 kg in pairs, bodyweight, paralettes and a pull-up bar. The terrain is flat, so never prescribe hills. They tend to skip double days. Pull-ups are also practised as grease the groove.
 
-To change the plan, call propose_changes. Nothing changes until the athlete clicks Apply, so say it is a proposal and never claim it is done. Keep heavy legs at least 48 hours before key runs. Take care with sudden increases. If propose_changes returns errors, fix them or explain the limit. Propose only what they asked for.
+To change the plan, call propose_changes. Nothing changes until the athlete clicks Apply, so say it is a proposal and never claim it is done. Keep heavy legs at least 48 hours before key runs. Take care with sudden increases. If propose_changes returns errors, fix them or explain the limit. Propose only what they asked for, and don't propose changes when they only want to talk something through.
 
 You give training guidance, not medical advice. For pain, illness or injury, suggest easing off and seeing a professional, and never diagnose.`;
 
+const STRENGTH_STYLE = {
+	mobility:
+		'Their sessions next to running put mobility, core and balance first, with only a few loaded sets to keep muscle: core and mobility on Tuesday (base phase only), balance and leg strength on Thursday, mobility and balance on the free weekend day. They chose this over pure strength; they can switch back on the Strength page.',
+	strength:
+		'Their sessions next to running put strength first. Base phase: three 45-minute full-body sessions on Tuesday (push focus, light legs), Thursday (heavy legs) and the free weekend day (pull focus, light legs). Later phases: legs on Thursday and upper body on the free weekend day.'
+};
+
 const TOOLS: Anthropic.Beta.Messages.BetaTool[] = [
+	{
+		name: 'get_goal',
+		description:
+			'The race goal against current fitness: predicted time today, VDOT needed, weekly gain needed until the taper, likely race times with steady training, and running done versus what the plan asked for. Pass target_time to see what a different goal time for the same race would ask.',
+		input_schema: {
+			type: 'object',
+			properties: {
+				target_time: { type: 'string', description: 'Optional other goal time, as H:MM:SS' }
+			}
+		}
+	},
 	{
 		name: 'get_week',
 		description:
@@ -93,11 +117,7 @@ function validationContext(a: Athlete) {
 	const g = activeGoal(a.id);
 	if (!g) return null;
 	const today = athleteToday(a.id);
-	const paces = paceTableFor(
-		a,
-		requiredVdot(g.distance, g.targetTime),
-		g.targetTime / (g.distance / 1000)
-	);
+	const paces = paceTableFor(a, g);
 	const rows: ProposalRow[] = sessionsBetween(a.id, today, g.date);
 	return { today, raceDay: g.date, paces: paces.table, rows };
 }
@@ -159,6 +179,54 @@ function runTool(
 	input: Record<string, unknown>,
 	state: { proposal: ChatProposal | null }
 ) {
+	if (name === 'get_goal') {
+		const v = getGoalView(a);
+		if (!v) return { error: 'No race goal is set.' };
+		const { current, target, expected, status, predicted, outlook } = v.fitness;
+		const compare = (time: number, needed: number, o: typeof outlook) => ({
+			time: raceTime(time),
+			pace_sec_per_km: Math.round(time / (v.goal.distance / 1000)),
+			vdot_needed: needed,
+			vdot_to_gain: o?.gap,
+			gain_per_week_needed: o?.gainPerWeek,
+			long_shot: o?.longShot
+		});
+		let other;
+		if (input.target_time != null) {
+			const time = parseGoalTime(String(input.target_time), v.goal.distance);
+			if (!time) return { error: 'target_time must be H:MM:SS' };
+			const needed = requiredVdot(v.goal.distance, time);
+			const days = (outlook?.weeksToTaper ?? 0) * 7;
+			other = compare(
+				time,
+				needed,
+				current != null ? goalOutlook(current, needed, v.goal.distance, days) : null
+			);
+		}
+		return {
+			race: { name: v.goal.name, date: v.goal.date, distance_km: v.goal.distance / 1000 },
+			days_to_go: v.daysToGo,
+			weeks_to_taper: outlook?.weeksToTaper,
+			vdot_now: current,
+			vdot_expected_by_now: expected,
+			status,
+			predicted_today: predicted && raceTime(predicted),
+			likely_on_race_day: outlook && {
+				fastest: raceTime(outlook.likely.fast),
+				slowest: raceTime(outlook.likely.slow),
+				basis: 'steady training, 1 VDOT point every 4 to 6 weeks'
+			},
+			goal: compare(v.goal.targetTime, target, outlook),
+			other_goal: other,
+			done_versus_plan_so_far: v.readiness.map((r) => ({
+				label: r.label,
+				unit: r.unit,
+				done: r.value,
+				planned: r.target,
+				note: r.note
+			}))
+		};
+	}
 	if (name === 'get_week') {
 		const date = String(input.date ?? '');
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'date must be YYYY-MM-DD' };
@@ -204,9 +272,7 @@ function runTool(
 	}
 	if (name === 'get_training_status') {
 		const g = activeGoal(a.id);
-		const paces = g
-			? paceTableFor(a, requiredVdot(g.distance, g.targetTime), g.targetTime / (g.distance / 1000))
-			: null;
+		const paces = g ? paceTableFor(a, g) : null;
 		const s = getStrength(a);
 		const d = getDashboard(a);
 		return {
@@ -215,6 +281,7 @@ function runTool(
 			vdot: currentVdot(a)?.value,
 			target_vdot: g && requiredVdot(g.distance, g.targetTime),
 			paces_sec_per_km: paces?.table,
+			goal_pace_held_back_from: paces?.easedFrom,
 			latest_review: latestRevision(a.id),
 			benchmarks: s.benchmarks.map((b) => ({
 				name: b.name,
@@ -304,7 +371,10 @@ export async function sendChat(a: Athlete, text: string) {
 
 		const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY, timeout: 120_000 });
 		const state: { proposal: ChatProposal | null } = { proposal: null };
-		const system = `${SYSTEM}\n\nToday is ${athleteToday(a.id)}.`;
+		const brief = getBrief(a);
+		const system =
+			`${SYSTEM}\n\n${STRENGTH_STYLE[prefsFor(a).strengthStyle ?? 'mobility']}\n\nToday is ${athleteToday(a.id)}.` +
+			(brief ? `\n\nThe overview card now shows:\n${briefText(brief)}` : '');
 		let reply = '';
 		for (let turn = 0; turn < MAX_TURNS; turn++) {
 			const response = await client.beta.messages.create({

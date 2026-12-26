@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import CoachChat from '#lib/components/CoachChat.svelte';
 	import SessionCard from '#lib/components/SessionCard.svelte';
 	import { dayLabel, duration, relativeTime } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -117,6 +118,8 @@
 			<span class="secondary">No race goal yet.</span> <a href="/goals">Set a goal →</a>
 		</section>
 	{/if}
+
+	<CoachChat questions={data.brief?.questions} />
 
 	<section class="card today">
 		<div class="pt-head">

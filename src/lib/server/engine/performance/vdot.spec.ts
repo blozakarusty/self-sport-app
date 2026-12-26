@@ -7,7 +7,8 @@ import {
 	speedForOxygen,
 	trainingPaces,
 	vdot,
-	type Effort
+	type Effort,
+	thresholdEffort
 } from './vdot';
 
 // Reference values from Daniels' Running Formula (VDOT 50 row).
@@ -56,6 +57,20 @@ describe('predictUltra', () => {
 		const flat = predictUltra(50, 100_000);
 		expect(flat / 100).toBeGreaterThan(predictTime(50, 42195) / 42.195);
 		expect(predictUltra(50, 100_000, 2000)).toBeGreaterThan(flat);
+	});
+});
+
+describe('thresholdEffort', () => {
+	it('turns a threshold pace into the VDOT with that threshold', () => {
+		const e = thresholdEffort(289, '2026-12-20', 'LT');
+		const est = estimateVdot([e], '2026-12-20')!;
+		expect(est.value).toBeCloseTo(42.9, 1);
+		expect(trainingPaces(est.value).threshold).toBeCloseTo(289, 1);
+	});
+	it('fades with age like a race result', () => {
+		const e = thresholdEffort(289, '2026-12-20', 'LT');
+		expect(estimateVdot([e], '2027-01-19')!.value).toBeCloseTo(42.4, 1);
+		expect(estimateVdot([e], '2027-05-01')).toBeNull();
 	});
 });
 

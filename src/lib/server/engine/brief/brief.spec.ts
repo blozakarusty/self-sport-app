@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildBrief, mainGap, type BriefInput, type BriefSession } from './brief';
+import { goalOutlook } from '../goals/readiness';
+import { briefText, buildBrief, mainGap, type BriefInput, type BriefSession } from './brief';
 
 let id = 0;
 const session = (s: Partial<BriefSession>): BriefSession => ({
@@ -24,7 +25,7 @@ const input = (o: Partial<BriefInput> = {}): BriefInput => ({
 	goalName: 'Marathon',
 	targetTime: 12000,
 	daysToGo: 108,
-	daysToTaper: 88,
+	outlook: goalOutlook(41.6, 47.2, 42195, 88),
 	phase: { name: 'build', label: 'Build' },
 	nextPhase: { label: 'Peak', start: '2027-02-08' },
 	week: 8,
@@ -121,10 +122,8 @@ describe('buildBrief', () => {
 	it('suggests a goal check only when the needed gain is unrealistic', () => {
 		expect(buildBrief(input()).goalCheck).toContain('5.6 VDOT points in the 13 weeks');
 		expect(buildBrief(input({ fitness: onTrack })).goalCheck).toBeNull();
-		expect(
-			buildBrief(input({ fitness: { ...input().fitness, current: 44 } })).goalCheck
-		).toBeNull();
-		expect(buildBrief(input({ daysToTaper: -3 })).goalCheck).toBeNull();
+		expect(buildBrief(input({ outlook: goalOutlook(44, 47.2, 42195, 88) })).goalCheck).toBeNull();
+		expect(buildBrief(input({ outlook: goalOutlook(41.6, 47.2, 42195, -3) })).goalCheck).toBeNull();
 	});
 
 	it('names benchmark tests with the strength session they belong to', () => {
@@ -135,12 +134,24 @@ describe('buildBrief', () => {
 	it('handles a plan without fitness data, past weeks or sessions', () => {
 		const b = buildBrief(
 			input({
+				outlook: null,
 				fitness: { current: null, target: 47.2, status: null, predicted: null },
 				past: null,
 				sessions: []
 			})
 		);
 		expect(b).toMatchObject({ status: null, summary: '', actions: [], ifTight: null });
+	});
+
+	it('suggests questions that match the card', () => {
+		expect(buildBrief(input()).questions).toEqual([
+			'Is 3:20 still realistic?',
+			'How do I get back on track?',
+			'What changes in the peak phase?'
+		]);
+		expect(
+			buildBrief(input({ past: goodWeeks, fitness: onTrack, nextPhase: null })).questions
+		).toEqual(['Am I on course for 3:20?', 'What matters most this week?']);
 	});
 
 	it('counts days near the race', () => {
@@ -158,5 +169,16 @@ describe('mainGap', () => {
 		expect(mainGap(input())).toBe('volume');
 		expect(mainGap(input({ past: goodWeeks }))).toBe('fitness');
 		expect(mainGap(input({ past: goodWeeks, fitness: onTrack }))).toBe('none');
+	});
+});
+
+describe('briefText', () => {
+	it('gives the coach what the card shows, without empty lines', () => {
+		const t = briefText(buildBrief(input()));
+		expect(t).toContain(
+			'15 weeks to Marathon\nBuild, week 8 of 23 · Peak from 8 Feb · Behind plan'
+		);
+		expect(t).toContain('This week:\n- Key run: Long run 20.5 km (Sun) [open].');
+		expect(t).not.toMatch(/null|undefined|\n\n/);
 	});
 });

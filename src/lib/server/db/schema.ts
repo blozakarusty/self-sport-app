@@ -30,6 +30,7 @@ export const athlete = sqliteTable('athlete', {
 	refHr: integer('ref_hr'),
 	/** Planner preferences: long-run day, optional extra run */
 	planPrefs: text('plan_prefs', { mode: 'json' }).$type<PlanPrefs>(),
+	bodyProfile: text('body_profile', { mode: 'json' }).$type<BodyProfile>(),
 	...timestamps
 });
 
@@ -39,6 +40,16 @@ export interface PlanPrefs {
 	optionalExtraRun: boolean;
 	/** -1 easier, 0 standard, 1 harder, 2 much harder: paces, quality ladder, volume */
 	difficulty?: number;
+	/** mobility, core and balance first (default), or strength first */
+	strengthStyle?: 'mobility' | 'strength';
+}
+
+/** For the calorie estimate on the Nutrition page. */
+export interface BodyProfile {
+	heightCm: number;
+	birthYear: number;
+	/** which version of the resting-energy formula to use */
+	formula: 'male' | 'female';
 }
 
 export const STRENGTH_SPLITS = ['push', 'pull', 'legs', 'full'] as const;
@@ -144,7 +155,10 @@ export const bestEffort = sqliteTable(
 	(t) => [index('best_effort_athlete_name_idx').on(t.athleteId, t.name)]
 );
 
-/** Race or time-trial results entered by hand; they take part in the fitness estimate. */
+/**
+ * Race or time-trial results and lactate threshold paces entered by hand; they
+ * take part in the fitness estimate. A threshold is stored as its time over 1 km.
+ */
 export const performance = sqliteTable('performance', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	athleteId: integer('athlete_id')
@@ -152,6 +166,9 @@ export const performance = sqliteTable('performance', {
 		.references(() => athlete.id, { onDelete: 'cascade' }),
 	date: text('date').notNull(), // YYYY-MM-DD
 	name: text('name').notNull(),
+	kind: text('kind', { enum: ['result', 'threshold'] })
+		.notNull()
+		.default('result'),
 	distance: real('distance').notNull(), // m
 	time: integer('time').notNull(), // s
 	...timestamps
@@ -184,7 +201,9 @@ export const benchmark = sqliteTable('benchmark', {
 	/** Library key for suggested benchmarks; null for your own */
 	key: text('key'),
 	name: text('name').notNull(),
-	category: text('category', { enum: ['push', 'pull', 'legs', 'core', 'body'] }).notNull(),
+	category: text('category', {
+		enum: ['push', 'pull', 'legs', 'core', 'balance', 'mobility', 'body']
+	}).notNull(),
 	unit: text('unit').notNull(), // 'reps', 's', 'kg', ...
 	better: text('better', { enum: ['higher', 'lower'] }).notNull(),
 	target: real('target'),

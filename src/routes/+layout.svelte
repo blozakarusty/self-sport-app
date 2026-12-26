@@ -11,6 +11,7 @@
 		{ href: '/plan', label: 'Plan' },
 		{ href: '/goals', label: 'Goals' },
 		{ href: '/strength', label: 'Strength' },
+		{ href: '/nutrition', label: 'Nutrition' },
 		{ href: '/activities', label: 'Activities' },
 		{ href: '/performance', label: 'Performance' },
 		{ href: '/insights', label: 'Insights' },

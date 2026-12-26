@@ -42,6 +42,9 @@ export function predictTime(vdotValue: number, distance: number): number {
 	return (lo + hi) / 2;
 }
 
+/** Threshold pace is the speed at this share of VDOT. */
+const THRESHOLD_FRACTION = 0.88;
+
 const paceFromSpeed = (metresPerMin: number) => 60_000 / metresPerMin;
 
 export interface TrainingPaces {
@@ -62,9 +65,28 @@ export function trainingPaces(vdotValue: number): TrainingPaces {
 	return {
 		easy: [atFraction(0.74), atFraction(0.62)],
 		marathon: predictTime(vdotValue, 42195) / 42.195,
-		threshold: atFraction(0.88),
+		threshold: atFraction(THRESHOLD_FRACTION),
 		interval: atFraction(0.975),
 		repetition: predictTime(vdotValue, 1609.34) / 1.60934
+	};
+}
+
+/** VDOT that gives this threshold pace (s/km). */
+export function vdotFromThreshold(secPerKm: number): number {
+	return oxygenCost(60_000 / secPerKm) / THRESHOLD_FRACTION;
+}
+
+/**
+ * A measured threshold pace as an effort, so it ages and competes with race
+ * results like any other: the 10K time of someone with that threshold.
+ */
+export function thresholdEffort(secPerKm: number, date: string, label: string): Effort {
+	return {
+		distance: 10_000,
+		time: predictTime(vdotFromThreshold(secPerKm), 10_000),
+		date,
+		label,
+		source: 'threshold'
 	};
 }
 
@@ -91,7 +113,7 @@ export interface Effort {
 	time: number;
 	date: string; // YYYY-MM-DD
 	label: string;
-	source: 'best-effort' | 'manual';
+	source: 'best-effort' | 'manual' | 'threshold';
 	activityId?: string;
 }
 

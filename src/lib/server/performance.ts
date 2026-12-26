@@ -5,10 +5,12 @@ import {
 	bestEffort,
 	performance,
 	type Athlete,
+	type Goal,
 	type PaceName,
 	type PaceOverrides
 } from './db/schema';
 import { athleteToday, hrProfile } from './dashboard';
+import { requiredVdot, trainingGoalPace } from './engine/goals/readiness';
 import { difficultyLevel } from './engine/plan/generate';
 import { addDays } from './engine/metrics/load';
 import { weekStart } from './engine/metrics/volume';
@@ -18,12 +20,13 @@ import {
 	predictTime,
 	predictUltra,
 	RACE_DISTANCES,
+	thresholdEffort,
 	trainingPaces,
 	vdotHistory,
 	type Effort
 } from './engine/performance/vdot';
 import { DETAIL_SPORTS, pendingDetailCount } from './sources/strava/index';
-import { EFFORT_NAMES, effortLabel } from '../format';
+import { EFFORT_NAMES, effortLabel, paceStr } from '../format';
 
 interface EffortRow {
 	id: string;
@@ -83,13 +86,17 @@ function toEfforts(rows: EffortRow[], manual: ReturnType<typeof manualResults>):
 			source: 'best-effort' as const,
 			activityId: e.activityId
 		})),
-		...manual.map((m) => ({
-			distance: m.distance,
-			time: m.time,
-			date: m.date,
-			label: m.name,
-			source: 'manual' as const
-		}))
+		...manual.map((m) =>
+			m.kind === 'threshold'
+				? thresholdEffort(m.time, m.date, `${m.name} ${paceStr(m.time)} /km`)
+				: {
+						distance: m.distance,
+						time: m.time,
+						date: m.date,
+						label: m.name,
+						source: 'manual' as const
+					}
+		)
 	];
 }
 
@@ -109,17 +116,28 @@ export function weeklyVdot(efforts: Effort[], today: string, weeks: number) {
 
 /**
  * Training paces (s/km) for the planner, from your current VDOT and overrides.
- * Without any estimate yet, falls back to `fallbackVdot` (e.g. the goal's).
+ * Without any estimate yet, falls back to the fitness the goal needs. Goal pace
+ * is held back to your current race pace until your fitness gets there.
  */
-export function paceTableFor(a: Athlete, fallbackVdot: number, goalPace?: number) {
+export function paceTableFor(a: Athlete, g: Goal | null) {
+	const fallbackVdot = g ? requiredVdot(g.distance, g.targetTime) : 45;
 	const today = athleteToday(a.id);
 	// plan difficulty shifts training paces by 2 VDOT points per level
 	const value =
 		(estimateVdot(athleteEfforts(a.id), today)?.value ?? fallbackVdot) +
 		2 * difficultyLevel(a.planPrefs);
 	const p = applyOverrides(trainingPaces(value), a.paceOverrides);
+	const goalPace = g ? g.targetTime / (g.distance / 1000) : undefined;
+	const racePace =
+		g &&
+		(g.distance === 42195
+			? p.marathon.value
+			: predictTime(value, g.distance) / (g.distance / 1000));
+	const goal = goalPace && racePace ? trainingGoalPace(goalPace, racePace) : goalPace;
 	return {
 		vdot: value,
+		/** the real goal pace, when goal work is held back from it */
+		easedFrom: goalPace && goal && goal - goalPace >= 1 ? goalPace : null,
 		easyRange: p.easy.range ?? ([p.easy.value, p.easy.value] as [number, number]),
 		table: {
 			easy: p.easy.value,
@@ -128,7 +146,7 @@ export function paceTableFor(a: Athlete, fallbackVdot: number, goalPace?: number
 			interval: p.interval.value,
 			strides: p.repetition.value,
 			jog: p.easy.value * 1.1,
-			goal: goalPace
+			goal
 		}
 	};
 }
