@@ -8,7 +8,7 @@ import { parseGoalTime } from '#lib/server/engine/goals/readiness.ts';
 import { regeneratePlan } from '#lib/server/plan.ts';
 import { planSession } from '#lib/server/db/schema.ts';
 import { gte } from 'drizzle-orm';
-import { athleteEfforts } from '#lib/server/performance.ts';
+import { athleteEfforts, getEfficiency } from '#lib/server/performance.ts';
 import { estimateVdot } from '#lib/server/engine/performance/vdot.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -16,6 +16,7 @@ export const load: PageServerLoad = ({ locals }) => {
 	if (!locals.athlete) redirect(303, '/');
 	return {
 		view: getGoalView(locals.athlete),
+		easyPace: getEfficiency(locals.athlete),
 		today: athleteToday(locals.athlete.id)
 	};
 };

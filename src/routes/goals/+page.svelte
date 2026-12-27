@@ -2,8 +2,8 @@
 	import { enhance } from '$app/forms';
 	import GoalPathChart from '#lib/components/GoalPathChart.svelte';
 	import PhaseTimeline from '#lib/components/PhaseTimeline.svelte';
-	import ProgressBar from '#lib/components/ProgressBar.svelte';
-	import { dayLabel, paceStr, raceTime, shortDay } from '#lib/format.ts';
+	import TrackBar from '#lib/components/TrackBar.svelte';
+	import { dayLabel, paceStr, raceTime, roughTime, shortDay } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -25,13 +25,17 @@
 		kind = initialKind;
 	});
 
-	const STATUS = {
-		ahead: { label: 'Ahead of the path', cls: 'good', icon: '↑' },
-		'on-track': { label: 'On track', cls: 'good', icon: '✓' },
-		behind: { label: 'Behind the path', cls: 'warning', icon: '!' }
-	} as const;
+	const fmtKm = (km: number) => (km >= 10 || km < 0.05 ? Math.round(km).toString() : km.toFixed(1));
+	const gapTime = (you: number, should: number) => {
+		const d = Math.round(Math.abs(you - should));
+		return d < 60 ? `${d} s` : `${Math.round(d / 60)} min`;
+	};
+	const gapKm = (you: number, should: number) => `${fmtKm(Math.abs(you - should))} km`;
 
-	const fmtKm = (km: number) => (km >= 10 ? Math.round(km).toString() : km.toFixed(1));
+	let checked = $derived(
+		v ? [v.fitness.status, ...v.readiness.map((r) => r.status)].filter((s) => s != null) : []
+	);
+	let onTrack = $derived(checked.filter((s) => s !== 'behind').length);
 	$effect(() => {
 		if (form?.saved) editing = false;
 	});
@@ -56,10 +60,6 @@
 				</p>
 			</div>
 			<div class="head-right">
-				{#if f.status}
-					{@const s = STATUS[f.status]}
-					<span class="status {s.cls}"><b>{s.icon}</b> {s.label}</span>
-				{/if}
 				<span class="small secondary">
 					{Math.floor(v.daysToGo / 7)} weeks {v.daysToGo % 7 ? `${v.daysToGo % 7} days` : ''} to go
 					{#if v.week}· week {v.week} of {v.totalWeeks}{/if}
@@ -67,74 +67,80 @@
 			</div>
 		</div>
 
-		<div class="fitness">
-			<div class="row small">
-				<span class="secondary">Running fitness (VDOT)</span>
-				<span>
-					{#if f.current != null}<strong>{f.current.toFixed(1)}</strong>{:else}–{/if}
-					<span class="muted">of {f.target.toFixed(1)} needed</span>
-				</span>
-			</div>
-			{#if f.start != null}
-				<ProgressBar
-					min={Math.min(f.start, f.current ?? f.start)}
-					max={f.target}
-					value={f.current}
-					expected={f.expected}
-					label="VDOT {f.current?.toFixed(1) ?? 'unknown'} toward {f.target.toFixed(1)}"
+		<h2>Where you are, and where you should be today</h2>
+		{#if checked.length}
+			<p class="small secondary">
+				On track or ahead on <strong>{onTrack} of {checked.length}</strong>. Each bar runs from the
+				start of your plan to race day.
+			</p>
+		{/if}
+		<div class="tracks">
+			{#if f.predicted && f.startTime && f.expectedTime}
+				<TrackBar
+					label="{v.goal.name} time at today's fitness"
+					from={Math.max(f.startTime, f.predicted, f.expectedTime)}
+					to={v.goal.targetTime}
+					you={f.predicted}
+					should={f.expectedTime}
+					format={roughTime}
+					status={f.status}
+					gap={gapTime(f.predicted, f.expectedTime)}
 				/>
-				<div class="row small muted">
-					<span>Start {f.start.toFixed(1)}</span>
-					{#if f.expected != null}<span
-							>Expected today {f.expected.toFixed(1)} <i class="tick-key"></i></span
-						>{/if}
-					<span>Target {f.target.toFixed(1)}</span>
-				</div>
-			{/if}
-			{#if f.predicted}
-				<p class="small secondary">
-					At your current fitness you'd run about <strong>{raceTime(f.predicted)}</strong>; the goal
-					needs
-					{raceTime(f.predicted - v.goal.targetTime)} less. VDOT comes from your recent best efforts.
-					If it looks low, add a recent race or time trial on
+				{#if f.setBy}
+					<p class="small muted under">
+						Rests on one result: {f.setBy.label}, {shortDay(f.setBy.date)}. Normal training runs
+						don't move it.
+						{#if f.setBy.ageDays > 42}
+							It's {Math.floor(f.setBy.ageDays / 7)} weeks old and stops counting after
+							{shortDay(f.setBy.countsUntil)}, so run a hard 5K or 10K to see where you really are.
+						{/if}
+					</p>
+				{/if}
+			{:else}
+				<p class="small muted">
+					No recent hard effort to estimate your race time from. Add a race or time trial on
 					<a href="/performance">Performance</a>.
 				</p>
 			{/if}
-		</div>
-
-		<GoalPathChart points={v.path} today={v.today} goalVdot={f.target} />
-	</section>
-
-	<section class="card">
-		<h2>Readiness</h2>
-		<p class="small muted">
-			Your running since the plan started, against what your plan has asked for so far. Today's
-			sessions count once you've done them.
-		</p>
-		<div class="readiness">
 			{#each v.readiness as r (r.key)}
-				<div>
-					<div class="row small">
-						<span>{r.label}</span>
-						<span
-							><strong>{fmtKm(r.value)}</strong>
-							<span class="muted"
-								>{r.target > 0
-									? `of ${r.target} ${r.unit} planned`
-									: `${r.unit}, nothing planned yet`}</span
-							></span
-						>
-					</div>
-					<ProgressBar
-						min={0}
-						max={Math.max(r.target, 0.1)}
-						value={r.target > 0 ? r.value : null}
-						label="{r.label}: {fmtKm(r.value)} of {r.target} {r.unit}"
-					/>
-					<div class="small muted">{r.note}</div>
-				</div>
+				<TrackBar
+					label={r.label}
+					from={0}
+					to={Math.max(r.raceDay, r.target)}
+					you={r.value}
+					should={r.target}
+					format={(n) => `${fmtKm(n)} km`}
+					status={r.status}
+					gap={gapKm(r.value, r.target)}
+				/>
+				<p class="small muted under">{r.note}</p>
 			{/each}
 		</div>
+
+		{#if data.easyPace?.recent}
+			{@const e = data.easyPace}
+			{@const diff = e.earlier ? Math.round(e.earlier.pace - e.recent!.pace) : null}
+			<div class="easy">
+				<div>
+					<div class="small secondary">Pace at {e.refHr} bpm, last 4 weeks</div>
+					<div class="easy-value">{paceStr(e.recent!.pace)} <span class="secondary">/km</span></div>
+				</div>
+				<p class="small secondary">
+					{#if diff != null && e.earlier}
+						<strong
+							>{diff === 0
+								? 'Same pace as'
+								: `${Math.abs(diff)} s/km ${diff > 0 ? 'faster' : 'slower'} than`}</strong
+						>
+						8 to 12 weeks ago ({paceStr(e.earlier.pace)}).
+					{/if}
+					This one does move with your normal runs. <a href="/performance">See the trend</a>
+				</p>
+			</div>
+		{/if}
+
+		<h3>{v.goal.name} time, week by week</h3>
+		<GoalPathChart points={v.path} today={v.today} goalTime={v.goal.targetTime} />
 	</section>
 
 	<section class="card">
@@ -268,49 +274,37 @@
 		gap: 0.25rem;
 		align-content: start;
 	}
-	.status {
-		font-size: 0.85rem;
-		border-radius: 6px;
-		padding: 0.15rem 0.5rem;
-		border: 1px solid var(--border);
+	h2 {
+		margin-top: 1.25rem;
 	}
-	.status b {
-		display: inline-grid;
-		place-items: center;
-		width: 16px;
-		height: 16px;
-		border-radius: 8px;
-		font-size: 10px;
-		color: #0b0b0b;
-		margin-right: 2px;
+	h3 {
+		font-size: 0.95rem;
+		margin: 1.25rem 0 0.5rem;
 	}
-	.status.good b {
-		background: var(--good);
+	.tracks {
+		margin-top: 0.75rem;
 	}
-	.status.warning b {
-		background: var(--warning);
+	.under {
+		margin: 0.1rem 0 1.1rem;
 	}
-	.fitness {
-		margin: 1rem 0;
-	}
-	.row {
+	.easy {
 		display: flex;
-		justify-content: space-between;
-		gap: 0.5rem;
 		flex-wrap: wrap;
+		gap: 0.25rem 1.5rem;
+		align-items: center;
+		border-top: 1px solid var(--border);
+		padding-top: 0.75rem;
 	}
-	.tick-key {
-		display: inline-block;
-		width: 2px;
-		height: 10px;
-		background: var(--ink);
-		vertical-align: -1px;
-		margin-left: 2px;
+	.easy p {
+		flex: 1 1 16rem;
 	}
-	.readiness {
-		display: grid;
-		gap: 0.9rem;
-		margin-top: 0.5rem;
+	.easy-value {
+		font-size: 1.3rem;
+		font-weight: 600;
+	}
+	.easy-value span {
+		font-size: 0.9rem;
+		font-weight: 400;
 	}
 	.phases {
 		display: grid;

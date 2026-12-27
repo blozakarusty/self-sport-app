@@ -7,6 +7,7 @@ import {
 	goalPaceKm,
 	trainingGoalPace,
 	goalStatus,
+	trainingStatus,
 	longestRoadRun,
 	rampShare,
 	readinessTargets,
@@ -153,6 +154,17 @@ describe('readiness', () => {
 	it('holds goal pace back to current race pace, never past the goal', () => {
 		expect(trainingGoalPace(284, 308)).toBe(308);
 		expect(trainingGoalPace(284, 280)).toBe(284);
+	});
+});
+
+describe('trainingStatus', () => {
+	it('counts within 10% of the plan as on track', () => {
+		expect(trainingStatus(95, 100)).toBe('on-track');
+		expect(trainingStatus(80, 100)).toBe('behind');
+		expect(trainingStatus(120, 100)).toBe('ahead');
+	});
+	it('says nothing before the plan asks for anything', () => {
+		expect(trainingStatus(5, 0)).toBeNull();
 	});
 });
 

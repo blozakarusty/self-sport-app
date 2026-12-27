@@ -207,21 +207,9 @@ function applyOverrides(p: ReturnType<typeof trainingPaces>, o: PaceOverrides | 
 	};
 }
 
-export function getPerformance(a: Athlete) {
+/** Aerobic efficiency from flat road runs: pace at a fixed easy heart rate. */
+export function getEfficiency(a: Athlete) {
 	const today = athleteToday(a.id);
-	const rows = effortRows(a.id);
-	const manual = manualResults(a.id);
-	const efforts = toEfforts(rows, manual);
-	const estimate = estimateVdot(efforts, today);
-
-	// VDOT trend: estimate at the end of each of the last 52 weeks
-	const thisWeek = weekStart(today);
-	const weekEnds = Array.from({ length: 52 }, (_, i) => addDays(thisWeek, -7 * (51 - i) + 6)).map(
-		(d) => (d > today ? today : d)
-	);
-	const vdotTrend = vdotHistory(efforts, weekEnds);
-
-	// Aerobic efficiency from flat road runs
 	const hr = hrProfile(a);
 	const refHr = a.refHr ?? defaultRefHr(a.hrZones ?? null, hr?.maxHr ?? null);
 	const since = addDays(today, -26 * 7);
@@ -243,7 +231,7 @@ export function getPerformance(a: Athlete) {
 			)
 		)
 		.all();
-	const efficiency = refHr
+	return refHr
 		? {
 				refHr,
 				refHrSource: a.refHr ? ('user' as const) : ('zone 2' as const),
@@ -252,6 +240,23 @@ export function getPerformance(a: Athlete) {
 				earlier: efficiencyBetween(runs, refHr, addDays(today, -83), addDays(today, -56))
 			}
 		: null;
+}
+
+export function getPerformance(a: Athlete) {
+	const today = athleteToday(a.id);
+	const rows = effortRows(a.id);
+	const manual = manualResults(a.id);
+	const efforts = toEfforts(rows, manual);
+	const estimate = estimateVdot(efforts, today);
+
+	// VDOT trend: estimate at the end of each of the last 52 weeks
+	const thisWeek = weekStart(today);
+	const weekEnds = Array.from({ length: 52 }, (_, i) => addDays(thisWeek, -7 * (51 - i) + 6)).map(
+		(d) => (d > today ? today : d)
+	);
+	const vdotTrend = vdotHistory(efforts, weekEnds);
+
+	const efficiency = getEfficiency(a);
 
 	// Personal records: all-time and per year, per distance
 	const years = [...new Set(rows.map((r) => r.startDateLocal.slice(0, 4)))]

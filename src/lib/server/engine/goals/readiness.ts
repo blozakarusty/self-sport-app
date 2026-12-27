@@ -47,6 +47,13 @@ export function expectedVdot(
 
 export type GoalStatus = 'ahead' | 'on-track' | 'behind';
 
+/** Training done against what the plan asked for so far; within 10% is on track. */
+export function trainingStatus(done: number, planned: number): GoalStatus | null {
+	if (planned <= 0) return null;
+	const share = done / planned;
+	return share > 1.1 ? 'ahead' : share >= 0.9 ? 'on-track' : 'behind';
+}
+
 export function goalStatus(current: number, expected: number): GoalStatus {
 	const diff = current - expected;
 	if (diff > 0.5) return 'ahead';
@@ -253,6 +260,9 @@ export interface PlanToDate {
 	/** longest long run scheduled so far */
 	longKm: number;
 	goalPaceKm: number;
+	/** the same, over the whole plan up to race day */
+	totalKm: number;
+	totalGoalPaceKm: number;
 	nextLong: { date: string; km: number } | null;
 	firstGoalPace: string | null;
 	/** the peak week's long run, for the note */
@@ -273,20 +283,19 @@ export function planToDate(
 	const runs = sessions.filter((s) => s.kind === 'run' && !s.optional && s.date >= start);
 	const past = runs.filter((s) => s.date < today);
 	const km = (s: PlannedRun) => (s.details as { km?: number })?.km ?? 0;
+	const paceKm = (s: PlannedRun) =>
+		goalPaceKmIn((s.details as { steps?: StepLike[] })?.steps, goalPace);
 	const longs = runs.filter((s) => s.type === 'long');
 	const future = (s: PlannedRun) => s.date >= today;
 	const nextLong = longs.find(future);
-	const goalWork = runs.filter(
-		(s) => goalPaceKmIn((s.details as { steps?: StepLike[] })?.steps, goalPace) > 0
-	);
+	const goalWork = runs.filter((s) => paceKm(s) > 0);
 	const peak = longs.reduce<PlannedRun | null>((m, s) => (!m || km(s) > km(m) ? s : m), null);
 	return {
 		km: past.reduce((t, s) => t + km(s), 0),
 		longKm: past.filter((s) => s.type === 'long').reduce((m, s) => Math.max(m, km(s)), 0),
-		goalPaceKm: past.reduce(
-			(t, s) => t + goalPaceKmIn((s.details as { steps?: StepLike[] })?.steps, goalPace),
-			0
-		),
+		goalPaceKm: past.reduce((t, s) => t + paceKm(s), 0),
+		totalKm: runs.reduce((t, s) => t + km(s), 0),
+		totalGoalPaceKm: runs.reduce((t, s) => t + paceKm(s), 0),
 		nextLong: nextLong ? { date: nextLong.date, km: km(nextLong) } : null,
 		firstGoalPace: goalWork.find(future)?.date ?? null,
 		peakLong: peak ? { date: peak.date, km: km(peak) } : null
