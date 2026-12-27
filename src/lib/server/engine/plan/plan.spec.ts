@@ -4,7 +4,7 @@ import { addDays } from '../metrics/load';
 import { generatePlan, DEFAULT_PREFS, planWeeks } from './generate';
 import { matchActivities, sessionStatus, summarizeWeek } from './match';
 import { qualitySession, stepsKm, weeklyTargets, type PaceTable } from './runs';
-import { gtg, snapToBell, strengthSession, FOCUS_INFO, EXERCISES } from './strength';
+import { gtg, snapToBell, strengthSession, typeInStyle, FOCUS_INFO, EXERCISES } from './strength';
 
 // Paces (s/km) roughly for VDOT 46, goal 4:44/km
 const paces: PaceTable = {
@@ -28,7 +28,7 @@ const input = {
 	peakKm: 62,
 	peakLongKm: 32,
 	paces,
-	prefs: DEFAULT_PREFS,
+	prefs: { ...DEFAULT_PREFS, strengthStyle: 'strength' as const },
 	pullupMax: 4,
 	weights: {}
 };
@@ -112,7 +112,7 @@ describe('generated plan', () => {
 	it('swaps Saturday and Sunday when the long run is on Saturday', () => {
 		const sat = generatePlan({
 			...input,
-			prefs: { longRunDay: 'sat', optionalExtraRun: false }
+			prefs: { longRunDay: 'sat', optionalExtraRun: false, strengthStyle: 'strength' }
 		}).sessions;
 		expect(sat.filter((s) => s.type === 'long').every((s) => dow(s.date) === 6)).toBe(true);
 		expect(
@@ -253,7 +253,16 @@ describe('strength', () => {
 
 	it('explains every focus and knows every exercise', () => {
 		for (const phase of ['base', 'build', 'peak'] as const) {
-			for (const type of ['legs', 'upper', 'full-legs', 'full-push', 'full-pull'] as const) {
+			for (const type of [
+				'legs',
+				'upper',
+				'full-legs',
+				'full-push',
+				'full-pull',
+				'move-core',
+				'move-legs',
+				'move-flow'
+			] as const) {
 				const both = [0, 1].flatMap(
 					(v) => strengthSession(type, phase, {}, false, undefined, v)?.details.exercises ?? []
 				);
@@ -263,6 +272,31 @@ describe('strength', () => {
 				}
 			}
 		}
+	});
+
+	it('swaps in mobility, core and balance sessions on the same days', () => {
+		const move = generatePlan({ ...input, prefs: DEFAULT_PREFS }).sessions;
+		const days = (l: typeof move) => l.filter((s) => s.kind === 'strength').map((s) => s.date);
+		expect(days(move)).toEqual(days(sessions));
+		const runs = (l: typeof move) => l.filter((s) => s.kind === 'run');
+		expect(runs(move)).toEqual(runs(sessions));
+		for (const s of move.filter((x) => x.kind === 'strength')) {
+			const d = s.details as { minutes: number; exercises: { focus: string; sets: number }[] };
+			const sets = (f: string[]) =>
+				d.exercises.filter((e) => f.includes(e.focus)).reduce((n, e) => n + e.sets, 0);
+			expect(sets(['mobility', 'balance', 'core'])).toBeGreaterThan(sets(['strength', 'power']));
+			expect(sets(['strength'])).toBeGreaterThan(0);
+			expect(d.minutes).toBeLessThanOrEqual(45);
+		}
+	});
+
+	it('maps every session type to the other style and back', () => {
+		for (const phase of ['base', 'build', 'peak'] as const)
+			for (const s of sessions.filter((x) => x.kind === 'strength' && x.phase === phase)) {
+				const move = typeInStyle(s.type, phase, 'mobility');
+				expect(move).toMatch(/^move-/);
+				expect(typeInStyle(move, phase, 'strength')).toBe(s.type);
+			}
 	});
 
 	it('prescribes half your max for grease the groove', () => {

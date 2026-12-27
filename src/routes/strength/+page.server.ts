@@ -3,13 +3,20 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import {
 	activity,
+	athlete,
 	benchmark,
 	benchmarkResult,
 	STRENGTH_SPLITS,
 	type StrengthSplit
 } from '#lib/server/db/schema.ts';
 import { addBenchmarkFromLibrary, getStrength } from '#lib/server/strength.ts';
-import { nextBenchmarkTests, planBenchmarkTests, regeneratePlan } from '#lib/server/plan.ts';
+import {
+	applyStrengthStyle,
+	nextBenchmarkTests,
+	planBenchmarkTests,
+	prefsFor,
+	regeneratePlan
+} from '#lib/server/plan.ts';
 import { workingWeight } from '#lib/server/db/schema.ts';
 import { BELLS, EXERCISES } from '#lib/server/engine/plan/strength.ts';
 import { benchmarkDef, suggestTarget } from '#lib/server/engine/strength/benchmarks.ts';
@@ -18,8 +25,13 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ locals }) => {
 	if (!locals.athlete) redirect(303, '/');
 	const strength = getStrength(locals.athlete);
+	applyStrengthStyle(locals.athlete);
 	planBenchmarkTests(locals.athlete);
-	return { ...strength, nextTests: nextBenchmarkTests(locals.athlete) };
+	return {
+		...strength,
+		style: prefsFor(locals.athlete).strengthStyle ?? 'mobility',
+		nextTests: nextBenchmarkTests(locals.athlete)
+	};
 };
 
 /** The benchmark, only if it belongs to this athlete. */
@@ -46,6 +58,16 @@ function parseValue(raw: FormDataEntryValue | null, unit: string): number | null
 }
 
 export const actions: Actions = {
+	style: async ({ locals, request }) => {
+		if (!locals.athlete) return fail(401);
+		const style = (await request.formData()).get('style');
+		if (style !== 'mobility' && style !== 'strength') return fail(400, { error: 'Pick a focus.' });
+		const planPrefs = { ...prefsFor(locals.athlete), strengthStyle: style } as const;
+		db.update(athlete).set({ planPrefs }).where(eq(athlete.id, locals.athlete.id)).run();
+		applyStrengthStyle({ ...locals.athlete, planPrefs });
+		return { styleSaved: true };
+	},
+
 	weights: async ({ locals, request }) => {
 		if (!locals.athlete) return fail(401);
 		const form = await request.formData();

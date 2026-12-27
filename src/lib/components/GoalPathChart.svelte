@@ -1,43 +1,48 @@
 <script lang="ts">
-	import { dayLabel, shortDay } from '#lib/format.ts';
+	import { dayLabel, roughTime, shortDay } from '#lib/format.ts';
 
+	/** Race times in seconds; faster is drawn higher. */
 	interface Point {
 		day: string;
 		actual: number | null;
 		target: number | null;
 	}
 
-	let { points, today, goalVdot }: { points: Point[]; today: string; goalVdot: number } = $props();
+	let { points, today, goalTime }: { points: Point[]; today: string; goalTime: number } = $props();
 
 	let width = $state(640);
-	const height = 200;
-	const m = { top: 14, right: 88, bottom: 24, left: 36 };
+	const height = 220;
+	const m = { top: 14, right: 88, bottom: 24, left: 52 };
 	const innerH = height - m.top - m.bottom;
 	let innerW = $derived(Math.max(10, width - m.left - m.right));
 
 	const series = [
-		{ key: 'actual', label: 'Your VDOT', color: 'var(--series-1)' },
-		{ key: 'target', label: 'Target path', color: 'var(--series-2)' }
+		{ key: 'actual', label: 'You', color: 'var(--series-1)' },
+		{ key: 'target', label: 'Where you should be', color: 'var(--series-2)' }
 	] as const;
 
 	let values = $derived(
 		points.flatMap((p) => [p.actual, p.target]).filter((v): v is number => v != null)
 	);
 	let domain = $derived.by(() => {
-		const lo = Math.floor(Math.min(...values, goalVdot) - 1);
-		const hi = Math.ceil(Math.max(...values, goalVdot) + 1);
-		return [lo, hi];
+		const lo = Math.min(...values, goalTime);
+		const hi = Math.max(...values, goalTime);
+		const pad = Math.max((hi - lo) * 0.12, 5);
+		return [lo - pad, hi + pad];
 	});
 	let ticks = $derived.by(() => {
 		const [lo, hi] = domain;
-		const step = Math.max(1, Math.round((hi - lo) / 4));
+		const step =
+			[5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find(
+				(s) => (hi - lo) / s <= 5 && (s >= 60 || hi < 3570)
+			) ?? 7200;
 		const out = [];
-		for (let v = lo; v <= hi; v += step) out.push(v);
+		for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
 		return out;
 	});
 
 	const x = (i: number) => m.left + (points.length > 1 ? (i / (points.length - 1)) * innerW : 0);
-	const y = (v: number) => m.top + innerH - ((v - domain[0]) / (domain[1] - domain[0])) * innerH;
+	const y = (v: number) => m.top + ((v - domain[0]) / (domain[1] - domain[0])) * innerH;
 
 	function pathFor(key: 'actual' | 'target') {
 		return points
@@ -59,7 +64,9 @@
 	let xLabels = $derived(
 		points
 			.map((p, i) => ({ i, day: p.day }))
-			.filter((_, i, arr) => i % Math.ceil(arr.length / 7) === 0)
+			.filter(
+				(_, i, arr) => i % Math.ceil(arr.length / Math.min(7, Math.max(2, innerW / 62))) === 0
+			)
 	);
 
 	let hover = $state<number | null>(null);
@@ -88,8 +95,8 @@
 		{width}
 		{height}
 		role="img"
-		aria-label="Your weekly VDOT and the target path to {goalVdot.toFixed(
-			1
+		aria-label="The race time your fitness is good for each week, and the path to {roughTime(
+			goalTime
 		)} by race day. Use arrow keys to inspect weeks."
 		tabindex="0"
 		onpointermove={onMove}
@@ -99,7 +106,7 @@
 	>
 		{#each ticks as t (t)}
 			<line x1={m.left} x2={m.left + innerW} y1={y(t)} y2={y(t)} class="grid" />
-			<text x={m.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{t}</text>
+			<text x={m.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{roughTime(t)}</text>
 		{/each}
 		<line x1={m.left} x2={m.left + innerW} y1={m.top + innerH} y2={m.top + innerH} class="base" />
 		{#each xLabels as l (l.day)}
@@ -129,6 +136,17 @@
 				stroke="var(--surface)"
 				stroke-width="2"
 			/>
+			{@const p = points[lastActual]}
+			<text
+				x={x(lastActual) + 8}
+				y={y(p.actual!)}
+				dy={p.target != null && p.actual! < p.target ? '-0.6em' : '1.2em'}
+				class="end halo"
+			>
+				<tspan class="end-label">You</tspan><tspan class="end-value" dx="4"
+					>{roughTime(p.actual!)}</tspan
+				>
+			</text>
 		{/if}
 		{#if points.at(-1)?.target != null}
 			{@const last = points.length - 1}
@@ -141,9 +159,10 @@
 				stroke-width="2"
 			/>
 			<text x={x(last) + 10} y={y(points[last].target!)} dy="0.32em" class="end">
-				<tspan class="end-value">{points[last].target!.toFixed(1)}</tspan><tspan
+				<tspan class="end-value">{roughTime(points[last].target!)}</tspan><tspan
 					class="end-label"
-					dx="4">race day</tspan
+					x={x(last) + 10}
+					dy="1.2em">race day</tspan
 				>
 			</text>
 		{/if}
@@ -160,7 +179,7 @@
 			{#each series as s (s.key)}
 				{#if p[s.key] != null}
 					<div>
-						<i style:background={s.color}></i><strong>{p[s.key]!.toFixed(1)}</strong>
+						<i style:background={s.color}></i><strong>{roughTime(p[s.key]!)}</strong>
 						<span class="secondary">{s.label}</span>
 					</div>
 				{/if}
@@ -173,15 +192,14 @@
 		<div class="table-wrap">
 			<table>
 				<thead
-					><tr><th>Week to</th><th class="num">Your VDOT</th><th class="num">Target path</th></tr
-					></thead
+					><tr><th>Week to</th><th class="num">You</th><th class="num">Should be</th></tr></thead
 				>
 				<tbody>
 					{#each points as p (p.day)}
 						<tr
-							><td>{dayLabel(p.day)}</td><td class="num">{p.actual?.toFixed(1) ?? '–'}</td><td
-								class="num">{p.target?.toFixed(1) ?? '–'}</td
-							></tr
+							><td>{dayLabel(p.day)}</td><td class="num"
+								>{p.actual == null ? '–' : roughTime(p.actual)}</td
+							><td class="num">{p.target == null ? '–' : roughTime(p.target)}</td></tr
 						>
 					{/each}
 				</tbody>
@@ -244,6 +262,11 @@
 	.end-label {
 		fill: var(--ink-2);
 		font-size: 11px;
+	}
+	.halo {
+		paint-order: stroke;
+		stroke: var(--surface);
+		stroke-width: 4px;
 	}
 	.tooltip {
 		position: absolute;

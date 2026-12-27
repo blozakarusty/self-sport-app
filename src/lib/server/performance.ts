@@ -5,10 +5,12 @@ import {
 	bestEffort,
 	performance,
 	type Athlete,
+	type Goal,
 	type PaceName,
 	type PaceOverrides
 } from './db/schema';
 import { athleteToday, hrProfile } from './dashboard';
+import { requiredVdot, trainingGoalPace } from './engine/goals/readiness';
 import { difficultyLevel } from './engine/plan/generate';
 import { addDays } from './engine/metrics/load';
 import { weekStart } from './engine/metrics/volume';
@@ -18,12 +20,13 @@ import {
 	predictTime,
 	predictUltra,
 	RACE_DISTANCES,
+	thresholdEffort,
 	trainingPaces,
 	vdotHistory,
 	type Effort
 } from './engine/performance/vdot';
 import { DETAIL_SPORTS, pendingDetailCount } from './sources/strava/index';
-import { EFFORT_NAMES, effortLabel } from '../format';
+import { EFFORT_NAMES, effortLabel, paceStr } from '../format';
 
 interface EffortRow {
 	id: string;
@@ -83,13 +86,17 @@ function toEfforts(rows: EffortRow[], manual: ReturnType<typeof manualResults>):
 			source: 'best-effort' as const,
 			activityId: e.activityId
 		})),
-		...manual.map((m) => ({
-			distance: m.distance,
-			time: m.time,
-			date: m.date,
-			label: m.name,
-			source: 'manual' as const
-		}))
+		...manual.map((m) =>
+			m.kind === 'threshold'
+				? thresholdEffort(m.time, m.date, `${m.name} ${paceStr(m.time)} /km`)
+				: {
+						distance: m.distance,
+						time: m.time,
+						date: m.date,
+						label: m.name,
+						source: 'manual' as const
+					}
+		)
 	];
 }
 
@@ -109,17 +116,28 @@ export function weeklyVdot(efforts: Effort[], today: string, weeks: number) {
 
 /**
  * Training paces (s/km) for the planner, from your current VDOT and overrides.
- * Without any estimate yet, falls back to `fallbackVdot` (e.g. the goal's).
+ * Without any estimate yet, falls back to the fitness the goal needs. Goal pace
+ * is held back to your current race pace until your fitness gets there.
  */
-export function paceTableFor(a: Athlete, fallbackVdot: number, goalPace?: number) {
+export function paceTableFor(a: Athlete, g: Goal | null) {
+	const fallbackVdot = g ? requiredVdot(g.distance, g.targetTime) : 45;
 	const today = athleteToday(a.id);
 	// plan difficulty shifts training paces by 2 VDOT points per level
 	const value =
 		(estimateVdot(athleteEfforts(a.id), today)?.value ?? fallbackVdot) +
 		2 * difficultyLevel(a.planPrefs);
 	const p = applyOverrides(trainingPaces(value), a.paceOverrides);
+	const goalPace = g ? g.targetTime / (g.distance / 1000) : undefined;
+	const racePace =
+		g &&
+		(g.distance === 42195
+			? p.marathon.value
+			: predictTime(value, g.distance) / (g.distance / 1000));
+	const goal = goalPace && racePace ? trainingGoalPace(goalPace, racePace) : goalPace;
 	return {
 		vdot: value,
+		/** the real goal pace, when goal work is held back from it */
+		easedFrom: goalPace && goal && goal - goalPace >= 1 ? goalPace : null,
 		easyRange: p.easy.range ?? ([p.easy.value, p.easy.value] as [number, number]),
 		table: {
 			easy: p.easy.value,
@@ -128,7 +146,7 @@ export function paceTableFor(a: Athlete, fallbackVdot: number, goalPace?: number
 			interval: p.interval.value,
 			strides: p.repetition.value,
 			jog: p.easy.value * 1.1,
-			goal: goalPace
+			goal
 		}
 	};
 }
@@ -189,21 +207,9 @@ function applyOverrides(p: ReturnType<typeof trainingPaces>, o: PaceOverrides | 
 	};
 }
 
-export function getPerformance(a: Athlete) {
+/** Aerobic efficiency from flat road runs: pace at a fixed easy heart rate. */
+export function getEfficiency(a: Athlete) {
 	const today = athleteToday(a.id);
-	const rows = effortRows(a.id);
-	const manual = manualResults(a.id);
-	const efforts = toEfforts(rows, manual);
-	const estimate = estimateVdot(efforts, today);
-
-	// VDOT trend: estimate at the end of each of the last 52 weeks
-	const thisWeek = weekStart(today);
-	const weekEnds = Array.from({ length: 52 }, (_, i) => addDays(thisWeek, -7 * (51 - i) + 6)).map(
-		(d) => (d > today ? today : d)
-	);
-	const vdotTrend = vdotHistory(efforts, weekEnds);
-
-	// Aerobic efficiency from flat road runs
 	const hr = hrProfile(a);
 	const refHr = a.refHr ?? defaultRefHr(a.hrZones ?? null, hr?.maxHr ?? null);
 	const since = addDays(today, -26 * 7);
@@ -225,7 +231,7 @@ export function getPerformance(a: Athlete) {
 			)
 		)
 		.all();
-	const efficiency = refHr
+	return refHr
 		? {
 				refHr,
 				refHrSource: a.refHr ? ('user' as const) : ('zone 2' as const),
@@ -234,6 +240,23 @@ export function getPerformance(a: Athlete) {
 				earlier: efficiencyBetween(runs, refHr, addDays(today, -83), addDays(today, -56))
 			}
 		: null;
+}
+
+export function getPerformance(a: Athlete) {
+	const today = athleteToday(a.id);
+	const rows = effortRows(a.id);
+	const manual = manualResults(a.id);
+	const efforts = toEfforts(rows, manual);
+	const estimate = estimateVdot(efforts, today);
+
+	// VDOT trend: estimate at the end of each of the last 52 weeks
+	const thisWeek = weekStart(today);
+	const weekEnds = Array.from({ length: 52 }, (_, i) => addDays(thisWeek, -7 * (51 - i) + 6)).map(
+		(d) => (d > today ? today : d)
+	);
+	const vdotTrend = vdotHistory(efforts, weekEnds);
+
+	const efficiency = getEfficiency(a);
 
 	// Personal records: all-time and per year, per distance
 	const years = [...new Set(rows.map((r) => r.startDateLocal.slice(0, 4)))]

@@ -18,6 +18,8 @@
 		{ key: 'push', label: 'Push' },
 		{ key: 'legs', label: 'Legs' },
 		{ key: 'core', label: 'Core' },
+		{ key: 'balance', label: 'Balance' },
+		{ key: 'mobility', label: 'Mobility' },
 		{ key: 'body', label: 'Body' }
 	] as const;
 
@@ -51,7 +53,26 @@
 	let nextTest = $derived(Object.values(data.nextTests).sort()[0] ?? null);
 </script>
 
-<h1>Strength</h1>
+<h1>Strength and mobility</h1>
+
+<section class="card">
+	<h2>Focus</h2>
+	<form method="POST" action="?/style" use:enhance={keep} class="inline">
+		<select name="style" value={data.style} aria-label="Session focus">
+			<option value="mobility">Mobility, core and balance</option>
+			<option value="strength">Strength</option>
+		</select>
+		<button class="small">Save</button>
+		{#if form?.styleSaved}<span class="small secondary">Saved; upcoming sessions updated.</span
+			>{/if}
+	</form>
+	<p class="small muted">
+		{data.style === 'mobility'
+			? 'A few loaded sets stay in each session: they keep muscle and tendons strong while you run a lot.'
+			: 'Heavier lifting and kettlebell complexes, with little mobility work.'}
+		Your runs don't change.
+	</p>
+</section>
 
 <section class="card week">
 	<div>

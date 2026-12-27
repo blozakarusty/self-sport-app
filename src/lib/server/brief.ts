@@ -22,7 +22,6 @@ export function getBrief(a: Athlete): Brief | null {
 	if (!v) return null;
 	const today = athleteToday(a.id);
 	const monday = weekStart(today);
-	const daysTo = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 864e5);
 
 	// On Sunday, look ahead to next week once today's sessions are done
 	const thisWeek = getWeek(a, monday);
@@ -40,14 +39,13 @@ export function getBrief(a: Athlete): Brief | null {
 		.filter((s) => s.plannedKm > 0);
 
 	const next = v.phases.find((p) => p.start > today);
-	const taper = v.phases.find((p) => p.name === 'taper');
 	const { acwrZone, tsb } = getDashboard(a).current;
 
 	return buildBrief({
 		goalName: v.goal.name,
 		targetTime: v.goal.targetTime,
 		daysToGo: v.daysToGo,
-		daysToTaper: daysTo(taper?.start ?? v.goal.date),
+		outlook: v.fitness.outlook,
 		phase: v.current,
 		nextPhase: next ?? null,
 		week: v.week,

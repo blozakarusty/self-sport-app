@@ -39,10 +39,12 @@ import {
 	type StrengthDetails,
 	HEAVY_LEG_TYPES,
 	strengthSession,
+	typeInStyle,
 	type StrengthType
 } from './engine/plan/strength';
-import { benchmarkDef } from './engine/strength/benchmarks';
+import { benchmarkDef, STRENGTH_SPORTS } from './engine/strength/benchmarks';
 import { matchActivities, sessionStatus, summarizeWeek, type PlanItem } from './engine/plan/match';
+import type { PhaseName } from './engine/goals/phases';
 import { activeGoal } from './goals';
 import { forgetEvents, refreshSent } from './intervals';
 import { paceTableFor } from './performance';
@@ -97,8 +99,7 @@ function recentRuns(athleteId: number, today: string) {
 function planInputs(a: Athlete, g: Goal) {
 	const today = athleteToday(a.id);
 	const target = requiredVdot(g.distance, g.targetTime);
-	const goalPace = g.targetTime / (g.distance / 1000);
-	const paces = paceTableFor(a, target, goalPace);
+	const paces = paceTableFor(a, g);
 	const runs = recentRuns(a.id, today);
 	const t = readinessTargets(g.distance, target);
 	// harder plans: about 8% more volume and a slightly longer long run per level
@@ -289,6 +290,61 @@ export function convertBaseStrength(a: Athlete) {
 }
 
 /**
+ * Bring upcoming strength sessions in line with your chosen style, in place:
+ * dates, moves, skips and planned tests stay, runs are not touched. Today's
+ * session is left alone once you've trained.
+ */
+export function applyStrengthStyle(a: Athlete) {
+	const g = activeGoal(a.id);
+	if (!g) return 0;
+	const today = athleteToday(a.id);
+	const style = prefsFor(a).strengthStyle ?? 'mobility';
+	const from = trainedStrengthOn(a.id, today) ? addDays(today, 1) : today;
+	const stale = sessionsBetween(a.id, from, g.date).filter(
+		(s) =>
+			s.goalId === g.id &&
+			s.kind === 'strength' &&
+			typeInStyle(s.type, s.phase as PhaseName, style) !== s.type
+	);
+	if (!stale.length) return 0;
+	const weights = weightsFor(a.id);
+	db.transaction((tx) => {
+		for (const s of stale) {
+			const type = typeInStyle(s.type, s.phase as PhaseName, style);
+			const next = strengthSession(
+				type,
+				s.phase as PhaseName,
+				weights,
+				s.title.includes('light week'),
+				(s.details as StrengthDetails).test,
+				baseVariant(s.week)
+			);
+			if (!next) continue;
+			tx.update(planSession)
+				.set({ type, title: next.title, details: next.details })
+				.where(eq(planSession.id, s.id))
+				.run();
+		}
+	});
+	return stale.length;
+}
+
+function trainedStrengthOn(athleteId: number, day: string) {
+	return !!db
+		.select({ id: activity.id })
+		.from(activity)
+		.where(
+			and(
+				eq(activity.athleteId, athleteId),
+				gte(activity.startDateLocal, day),
+				lte(activity.startDateLocal, `${day}T23:59:59`),
+				inArray(activity.sportType, [...STRENGTH_SPORTS])
+			)
+		)
+		.get();
+}
+
+/**
  * Sets your working weight for one exercise and updates it in every strength
  * session from today on (light weeks use the lighter bell). Past sessions keep
  * what they prescribed.
@@ -335,10 +391,12 @@ export function setWorkingWeight(a: Athlete, exercise: string, kg: number) {
 
 /** Strength session types a benchmark can be tested in, by category. */
 const TEST_TYPES: Record<string, string[]> = {
-	pull: ['full-pull', 'upper'],
-	push: ['full-push', 'upper'],
-	legs: ['full-legs', 'legs'],
-	core: ['full-push', 'upper', 'full-legs', 'legs']
+	pull: ['full-pull', 'upper', 'move-flow'],
+	push: ['full-push', 'upper', 'move-core'],
+	legs: ['full-legs', 'legs', 'move-legs'],
+	core: ['full-push', 'upper', 'full-legs', 'legs', 'move-core', 'move-flow'],
+	balance: ['move-legs', 'move-flow', 'full-legs', 'legs'],
+	mobility: ['move-legs', 'move-flow', 'full-legs', 'legs']
 };
 
 /**
@@ -370,18 +428,7 @@ export function planBenchmarkTests(a: Athlete) {
 	const testsOf = (s: (typeof strength)[number]) =>
 		((s.details as { test?: string[] }).test ?? []) as string[];
 	// today's session only counts while it hasn't been done
-	const doneToday = db
-		.select({ id: activity.id })
-		.from(activity)
-		.where(
-			and(
-				eq(activity.athleteId, a.id),
-				gte(activity.startDateLocal, today),
-				lte(activity.startDateLocal, `${today}T23:59:59`),
-				inArray(activity.sportType, ['WeightTraining', 'Workout', 'Crossfit'])
-			)
-		)
-		.get();
+	const doneToday = trainedStrengthOn(a.id, today);
 	const ahead = strength.filter(
 		(s) => !s.skipped && (s.date > today || (s.date === today && !doneToday))
 	);
@@ -503,12 +550,28 @@ function resolveSteps(steps: Step[], paces: ReturnType<typeof paceTableFor>): Re
 					: sec
 						? `${fmtPace(sec)} /km`
 						: null;
-		return { label: `${STEP_LABEL[s.kind] ?? s.kind} ${amount} · ${PACE_LABEL[s.pace]}`, pace };
+		const name =
+			s.pace === 'goal' && paces.easedFrom
+				? 'goal pace, eased to your fitness'
+				: PACE_LABEL[s.pace];
+		return { label: `${STEP_LABEL[s.kind] ?? s.kind} ${amount} · ${name}`, pace };
 	});
 }
 
+const hasGoalPace = (steps: Step[]): boolean =>
+	steps.some((s) => (s.kind === 'repeat' ? hasGoalPace(s.steps) : s.pace === 'goal'));
+
 function resolveDetails(d: SessionDetails, paces: ReturnType<typeof paceTableFor>) {
-	if (d.kind === 'run') return { ...d, resolved: resolveSteps(d.steps, paces) };
+	if (d.kind === 'run') {
+		const eased = paces.easedFrom && hasGoalPace(d.steps);
+		return {
+			...d,
+			resolved: resolveSteps(d.steps, paces),
+			paceNote: eased
+				? `Your goal pace is ${fmtPace(paces.easedFrom!)} /km. This starts at your current race pace and speeds up as you get fitter.`
+				: null
+		};
+	}
 	if (d.kind === 'strength') {
 		return {
 			...d,
@@ -590,11 +653,7 @@ export function getWeek(a: Athlete, monday: string) {
 		sessionsBetween(a.id, addDays(monday, -7), addDays(sunday, 7)).map(toItem),
 		acts
 	);
-	const paces = paceTableFor(
-		a,
-		g ? requiredVdot(g.distance, g.targetTime) : 45,
-		g ? g.targetTime / (g.distance / 1000) : undefined
-	);
+	const paces = paceTableFor(a, g);
 	const weekActs = acts.filter(
 		(x) => dayOf(x.startDateLocal) >= monday && dayOf(x.startDateLocal) <= sunday
 	);

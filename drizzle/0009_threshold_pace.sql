@@ -1,0 +1,1 @@
+ALTER TABLE `performance` ADD `kind` text DEFAULT 'result' NOT NULL;

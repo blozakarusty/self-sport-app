@@ -4,18 +4,13 @@
  * One `gap` drives all the wording, so the advice can't contradict itself.
  * Pure functions only.
  */
-import type { GoalStatus } from '../goals/readiness';
+import type { GoalOutlook, GoalStatus } from '../goals/readiness';
 import type { PhaseName } from '../goals/phases';
 import type { SessionStatus } from '../plan/match';
 import { dayLabel, raceTime, shortDay } from '../../../format';
 
 /** Below this share of planned km, volume is the problem to fix first. */
 const VOLUME_OK = 0.85;
-/**
- * Needing more than this many VDOT points a week makes a goal a long shot.
- * Rule of thumb: trained runners gain about 1 point every 4 to 6 weeks.
- */
-const MAX_GAIN_PER_WEEK = 0.35;
 
 /** What needs attention first. */
 export type Gap = 'load' | 'taper' | 'volume' | 'fitness' | 'none';
@@ -37,8 +32,8 @@ export interface BriefInput {
 	goalName: string;
 	targetTime: number;
 	daysToGo: number;
-	/** days until the taper, when fitness has to be there */
-	daysToTaper: number;
+	/** what the goal still asks of you; null without a fitness estimate */
+	outlook: GoalOutlook | null;
 	phase: { name: PhaseName; label: string } | null;
 	nextPhase: { label: string; start: string } | null;
 	week: number | null;
@@ -79,6 +74,8 @@ export interface Brief {
 	weekLabel: string;
 	actions: BriefAction[];
 	ifTight: string | null;
+	/** starter questions for the coach, matching what the card says */
+	questions: string[];
 }
 
 const weekday = (d: string) => dayLabel(d).split(' ')[0];
@@ -145,12 +142,9 @@ function summary(i: BriefInput, gap: Gap) {
 }
 
 function goalCheck(i: BriefInput) {
-	const { current, target, status } = i.fitness;
-	if (current == null || status !== 'behind' || i.daysToTaper <= 0) return null;
-	const gap = target - current;
-	const weeks = i.daysToTaper / 7;
-	if (gap < 1.5 || gap / weeks <= MAX_GAIN_PER_WEEK) return null;
-	return `${goalTime(i.targetTime)} is a long shot: it needs ${gap.toFixed(1)} VDOT points in the ${plural(Math.max(1, Math.round(weeks)), 'week')} before your taper, faster than most runners improve.`;
+	const o = i.outlook;
+	if (!o?.longShot || o.gainPerWeek == null || i.fitness.status !== 'behind') return null;
+	return `${goalTime(i.targetTime)} is a long shot: it needs ${o.gap.toFixed(1)} VDOT points in the ${plural(Math.max(1, Math.round(o.weeksToTaper)), 'week')} before your taper, faster than most runners improve.`;
 }
 
 function action(
@@ -196,7 +190,8 @@ export function buildBrief(i: BriefInput): Brief {
 			key,
 			(s) => `${s.title} (${weekday(s.date)})`,
 			(open) => {
-				if (open.some((s) => s.type === 'race')) return 'Start controlled; stick to goal pace.';
+				if (open.some((s) => s.type === 'race'))
+					return 'Start controlled, at the pace in your plan.';
 				if (gap === 'load') return 'Stop early if your legs feel heavy.';
 				return open.every((s) => s.easy)
 					? 'The priority this week. Relaxed, at a pace you can talk.'
@@ -246,8 +241,24 @@ export function buildBrief(i: BriefInput): Brief {
 		goalCheck: goalCheck(i),
 		weekLabel: `${i.nextWeek ? 'Next week' : 'This week'}${i.recoveryWeek ? ' · recovery week' : ''}`,
 		actions,
-		ifTight: ifTight(gap, key, easy, strength)
+		ifTight: ifTight(gap, key, easy, strength),
+		questions: questions(i, gap)
 	};
+}
+
+function questions(i: BriefInput, gap: Gap) {
+	const goal = goalTime(i.targetTime);
+	return [
+		goalCheck(i) ? `Is ${goal} still realistic?` : `Am I on course for ${goal}?`,
+		{
+			load: 'How should I recover this week?',
+			taper: 'How should I pace the race?',
+			volume: 'How do I get back on track?',
+			fitness: 'What would close the gap fastest?',
+			none: 'What matters most this week?'
+		}[gap],
+		...(i.nextPhase ? [`What changes in the ${i.nextPhase.label.toLowerCase()} phase?`] : [])
+	];
 }
 
 /** What to drop first. Short on km: strength goes before running; otherwise easy runs go first. */
@@ -270,4 +281,22 @@ function ifTight(gap: Gap, key: BriefSession[], easy: BriefSession[], strength: 
 					? 'the race'
 					: 'the key run';
 	return `If the week gets tight, drop ${order[0]} first${order[1] ? `, then ${order[1]}` : ''}. Keep ${keep}.`;
+}
+
+/** The card as plain text, so the coach talks about what you see. */
+export function briefText(b: Brief): string {
+	return [
+		b.headline,
+		[b.position, b.status?.label].filter(Boolean).join(' · '),
+		b.summary,
+		b.goalCheck,
+		b.actions.length ? `${b.weekLabel}:` : null,
+		...b.actions.map(
+			(a) =>
+				`- ${a.label}: ${a.sessions.map((s) => `${s.text} [${s.state}]`).join(', ')}${a.hint ? `. ${a.hint}` : ''}`
+		),
+		b.ifTight
+	]
+		.filter(Boolean)
+		.join('\n');
 }

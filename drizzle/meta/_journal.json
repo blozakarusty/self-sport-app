@@ -64,6 +64,20 @@
       "when": 1797020215304,
       "tag": "0008_unlink_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798268768040,
+      "tag": "0009_threshold_pace",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798272832127,
+      "tag": "0010_body_profile",
+      "breakpoints": true
     }
   ]
 }

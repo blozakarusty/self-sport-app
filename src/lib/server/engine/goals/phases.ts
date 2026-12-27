@@ -19,19 +19,19 @@ export const PHASE_INFO: Record<PhaseName, { label: string } & PhaseFocus> = {
 		label: 'Base',
 		run: 'Build aerobic volume with easy running and strides; long run grows gradually.',
 		strength:
-			'Main strength block: three 45-minute full-body sessions, heavy legs on Thursday and light legs before key runs. Best time to chase pull-ups.',
+			'Main block: three sessions a week, loaded legs on Thursday and light legs before key runs. Best time to chase pull-ups.',
 		strengthPerWeek: 3
 	},
 	build: {
 		label: 'Build',
 		run: 'Add threshold and marathon-pace work; volume keeps rising.',
-		strength: 'Keep strength, lower volume: 2 sessions, legs away from key runs.',
+		strength: 'Two sessions a week, loaded legs away from key runs.',
 		strengthPerWeek: 2
 	},
 	peak: {
 		label: 'Peak',
 		run: 'Race-specific: longest runs with marathon-pace blocks, highest volume.',
-		strength: 'Maintenance: 2 short sessions, upper body and core, light legs.',
+		strength: 'Maintenance: two short sessions, light legs.',
 		strengthPerWeek: 2
 	},
 	taper: {

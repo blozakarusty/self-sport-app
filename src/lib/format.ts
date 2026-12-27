@@ -74,6 +74,13 @@ export function raceTime(seconds: number): string {
 	return duration(Math.round(seconds));
 }
 
+/** Estimated race time without false precision: "3h37" from an hour up, else "19:58" */
+export function roughTime(seconds: number): string {
+	if (seconds < 3570) return raceTime(seconds);
+	const min = Math.round(seconds / 60);
+	return `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
+}
+
 export function monthLabel(yyyyMm: string): string {
 	return new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' }).format(
 		new Date(`${yyyyMm}-01T00:00:00Z`)

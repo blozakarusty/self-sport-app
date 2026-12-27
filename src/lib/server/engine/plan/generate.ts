@@ -21,9 +21,11 @@ import {
 	type WeekTarget
 } from './runs';
 import {
+	type StrengthStyle,
 	type StrengthType,
 	gtg,
 	strengthSession,
+	typeInStyle,
 	type GtgDetails,
 	type StrengthDetails
 } from './strength';
@@ -33,12 +35,15 @@ export interface PlanPrefs {
 	optionalExtraRun: boolean;
 	/** -1 easier, 0 standard, 1 harder, 2 much harder */
 	difficulty?: number;
+	/** mobility, core and balance first, or strength first */
+	strengthStyle?: StrengthStyle;
 }
 
 export const DEFAULT_PREFS: PlanPrefs = {
 	longRunDay: 'sun',
 	optionalExtraRun: true,
-	difficulty: 0
+	difficulty: 0,
+	strengthStyle: 'mobility'
 };
 
 export const DIFFICULTY = [
@@ -94,10 +99,13 @@ export const TESTS = {
 	upper: ['pullups-max', 'pushups-max', 'plank'],
 	'full-legs': ['kb-swings-5min', 'pistol-squat'],
 	'full-push': ['pushups-max', 'plank'],
-	'full-pull': ['pullups-max']
+	'full-pull': ['pullups-max'],
+	'move-core': ['pushups-max', 'plank'],
+	'move-legs': ['kb-swings-5min', 'pistol-squat'],
+	'move-flow': ['pullups-max']
 };
 
-/** Base strength alternates two versions: odd plan weeks get A, even weeks B. */
+/** Strength alternates two versions: odd plan weeks get A, even weeks B. */
 export const baseVariant = (week: number) => (week + 1) % 2;
 
 export function planWeeks(phases: Phase[]) {
@@ -239,7 +247,10 @@ export function generatePlan(input: PlanInput): {
 							? [['upper', freeWeekendOffset] as [StrengthType, number]]
 							: [])
 					];
-		for (const [type, offset] of strengthDays) {
+		// The mobility style uses the same days with other sessions.
+		const style = input.prefs.strengthStyle ?? 'mobility';
+		for (const [slot, offset] of strengthDays) {
+			const type = typeInStyle(slot, t.phase, style);
 			const s = strengthSession(
 				type,
 				t.phase,
