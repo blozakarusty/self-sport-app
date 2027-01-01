@@ -292,7 +292,9 @@ export function convertBaseStrength(a: Athlete) {
 /**
  * Bring upcoming strength sessions in line with your chosen style, in place:
  * dates, moves, skips and planned tests stay, runs are not touched. Today's
- * session is left alone once you've trained.
+ * session is left alone once you've trained. The mobility style has a Tuesday
+ * session in the build and peak phases and the strength style doesn't, so those
+ * are added or removed.
  */
 export function applyStrengthStyle(a: Athlete) {
 	const g = activeGoal(a.id);
@@ -300,15 +302,59 @@ export function applyStrengthStyle(a: Athlete) {
 	const today = athleteToday(a.id);
 	const style = prefsFor(a).strengthStyle ?? 'mobility';
 	const from = trainedStrengthOn(a.id, today) ? addDays(today, 1) : today;
-	const stale = sessionsBetween(a.id, from, g.date).filter(
-		(s) =>
-			s.goalId === g.id &&
-			s.kind === 'strength' &&
-			typeInStyle(s.type, s.phase as PhaseName, style) !== s.type
+	const monday = weekStart(from);
+	const strength = sessionsBetween(a.id, monday, g.date).filter(
+		(s) => s.goalId === g.id && s.kind === 'strength'
 	);
-	if (!stale.length) return 0;
+	const ahead = strength.filter((s) => s.date >= from);
+	const sharp = (phase: string) => phase === 'build' || phase === 'peak';
+	const extra = ahead.filter(
+		(s) => style === 'strength' && sharp(s.phase) && s.type === 'move-push'
+	);
+	const stale = ahead.filter(
+		(s) => !extra.includes(s) && typeInStyle(s.type, s.phase as PhaseName, style) !== s.type
+	);
+	const tuesdays =
+		style === 'mobility'
+			? planWeeks(macroPhases(g.startDate, g.date, g.distance))
+					.map((w, i) => ({ ...w, week: i + 1, tuesday: addDays(w.monday, 1) }))
+					.filter((w) => {
+						const own = strength.filter((s) => s.week === w.week);
+						return (
+							sharp(w.phase) &&
+							w.tuesday >= from &&
+							own.length > 0 &&
+							!own.some((s) => typeInStyle(s.type, w.phase, style) === 'move-push')
+						);
+					})
+			: [];
+	if (!stale.length && !extra.length && !tuesdays.length) return 0;
 	const weights = weightsFor(a.id);
 	db.transaction((tx) => {
+		for (const s of extra) tx.delete(planSession).where(eq(planSession.id, s.id)).run();
+		for (const w of tuesdays) {
+			const next = strengthSession(
+				'move-push',
+				w.phase,
+				weights,
+				w.recovery,
+				w.test ? TESTS['move-push'] : undefined,
+				baseVariant(w.week)
+			)!;
+			tx.insert(planSession)
+				.values({
+					athleteId: a.id,
+					goalId: g.id,
+					date: w.tuesday,
+					kind: 'strength',
+					type: 'move-push',
+					title: next.title,
+					details: next.details,
+					phase: w.phase,
+					week: w.week
+				})
+				.run();
+		}
 		for (const s of stale) {
 			const type = typeInStyle(s.type, s.phase as PhaseName, style);
 			const next = strengthSession(
@@ -326,7 +372,7 @@ export function applyStrengthStyle(a: Athlete) {
 				.run();
 		}
 	});
-	return stale.length;
+	return stale.length + extra.length + tuesdays.length;
 }
 
 function trainedStrengthOn(athleteId: number, day: string) {
@@ -391,12 +437,12 @@ export function setWorkingWeight(a: Athlete, exercise: string, kg: number) {
 
 /** Strength session types a benchmark can be tested in, by category. */
 const TEST_TYPES: Record<string, string[]> = {
-	pull: ['full-pull', 'upper', 'move-flow'],
-	push: ['full-push', 'upper', 'move-core'],
+	pull: ['full-pull', 'upper', 'move-pull'],
+	push: ['full-push', 'upper', 'move-push'],
 	legs: ['full-legs', 'legs', 'move-legs'],
-	core: ['full-push', 'upper', 'full-legs', 'legs', 'move-core', 'move-flow'],
-	balance: ['move-legs', 'move-flow', 'full-legs', 'legs'],
-	mobility: ['move-legs', 'move-flow', 'full-legs', 'legs']
+	core: ['full-push', 'upper', 'full-legs', 'legs', 'move-push', 'move-legs', 'move-pull'],
+	balance: ['move-legs', 'full-legs', 'legs'],
+	mobility: ['move-legs', 'move-pull', 'full-legs', 'legs']
 };
 
 /**

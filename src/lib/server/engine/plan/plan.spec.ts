@@ -259,9 +259,9 @@ describe('strength', () => {
 				'full-legs',
 				'full-push',
 				'full-pull',
-				'move-core',
+				'move-push',
 				'move-legs',
-				'move-flow'
+				'move-pull'
 			] as const) {
 				const both = [0, 1].flatMap(
 					(v) => strengthSession(type, phase, {}, false, undefined, v)?.details.exercises ?? []
@@ -274,20 +274,61 @@ describe('strength', () => {
 		}
 	});
 
-	it('swaps in mobility, core and balance sessions on the same days', () => {
+	it('keeps the runs and adds a Tuesday session until the taper in the mobility style', () => {
 		const move = generatePlan({ ...input, prefs: DEFAULT_PREFS }).sessions;
-		const days = (l: typeof move) => l.filter((s) => s.kind === 'strength').map((s) => s.date);
-		expect(days(move)).toEqual(days(sessions));
 		const runs = (l: typeof move) => l.filter((s) => s.kind === 'run');
 		expect(runs(move)).toEqual(runs(sessions));
-		for (const s of move.filter((x) => x.kind === 'strength')) {
-			const d = s.details as { minutes: number; exercises: { focus: string; sets: number }[] };
-			const sets = (f: string[]) =>
-				d.exercises.filter((e) => f.includes(e.focus)).reduce((n, e) => n + e.sets, 0);
-			expect(sets(['mobility', 'balance', 'core'])).toBeGreaterThan(sets(['strength', 'power']));
-			expect(sets(['strength'])).toBeGreaterThan(0);
-			expect(d.minutes).toBeLessThanOrEqual(45);
+		const days = (l: typeof move) => l.filter((s) => s.kind === 'strength').map((s) => s.date);
+		const added = move.filter((s) => s.kind === 'strength' && !days(sessions).includes(s.date));
+		expect(added.length).toBeGreaterThan(0);
+		for (const s of added) {
+			expect(s.type).toBe('move-push');
+			expect(['build', 'peak']).toContain(s.phase);
 		}
+		expect(days(sessions).every((d) => days(move).includes(d))).toBe(true);
+	});
+
+	it('gives upper body about 10 push and 10 pull sets a week, and half in the peak', () => {
+		const PUSH = [
+			'paralette-pushup',
+			'kb-press',
+			'kb-floor-press',
+			'paralette-dip',
+			'lateral-raise'
+		];
+		const PULL = ['pullup', 'pullup-negative', 'kb-row', 'renegade-row', 'kb-curl'];
+		const LEGS = [
+			'goblet-squat',
+			'split-squat',
+			'kb-swing',
+			'sl-rdl',
+			'calf-raise-sl',
+			'step-down'
+		];
+		for (const v of [0, 1]) {
+			const week = (phase: 'base' | 'build' | 'peak') =>
+				(['move-push', 'move-pull'] as const).flatMap((t) => {
+					const d = strengthSession(t, phase, {}, false, undefined, v)!.details;
+					expect(d.minutes).toBeLessThanOrEqual(45);
+					expect(d.exercises.some((e) => LEGS.includes(e.key))).toBe(false);
+					return d.exercises;
+				});
+			const sets = (phase: 'base' | 'build' | 'peak', keys: string[]) =>
+				week(phase)
+					.filter((e) => keys.includes(e.key))
+					.reduce((n, e) => n + e.sets, 0);
+			for (const keys of [PUSH, PULL]) {
+				expect(sets('build', keys)).toBeGreaterThanOrEqual(10);
+				expect(sets('build', keys)).toBeLessThanOrEqual(13);
+				expect(sets('peak', keys)).toBeLessThanOrEqual(8);
+			}
+		}
+	});
+
+	it('replaces the earlier mobility sessions', () => {
+		expect(typeInStyle('move-core', 'build', 'mobility')).toBe('move-push');
+		expect(typeInStyle('move-flow', 'build', 'mobility')).toBe('move-pull');
+		expect(typeInStyle('move-flow', 'build', 'strength')).toBe('upper');
 	});
 
 	it('maps every session type to the other style and back', () => {

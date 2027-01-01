@@ -40,7 +40,7 @@ export interface PlanPrefs {
 	optionalExtraRun: boolean;
 	/** -1 easier, 0 standard, 1 harder, 2 much harder: paces, quality ladder, volume */
 	difficulty?: number;
-	/** mobility, core and balance first (default), or strength first */
+	/** balance, mobility and upper body (default), or strength first */
 	strengthStyle?: 'mobility' | 'strength';
 }
 

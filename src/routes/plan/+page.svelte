@@ -77,6 +77,8 @@
 		'full-push': 'Push',
 		'full-legs': 'Legs',
 		'full-pull': 'Pull',
+		'move-push': 'Upper',
+		'move-pull': 'Upper',
 		'move-core': 'Core',
 		'move-legs': 'Balance',
 		'move-flow': 'Mobility',
