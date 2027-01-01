@@ -35,7 +35,7 @@ export interface PlanPrefs {
 	optionalExtraRun: boolean;
 	/** -1 easier, 0 standard, 1 harder, 2 much harder */
 	difficulty?: number;
-	/** mobility, core and balance first, or strength first */
+	/** balance, mobility and upper body, or strength first */
 	strengthStyle?: StrengthStyle;
 }
 
@@ -100,9 +100,9 @@ export const TESTS = {
 	'full-legs': ['kb-swings-5min', 'pistol-squat'],
 	'full-push': ['pushups-max', 'plank'],
 	'full-pull': ['pullups-max'],
-	'move-core': ['pushups-max', 'plank'],
+	'move-push': ['pushups-max', 'plank'],
 	'move-legs': ['kb-swings-5min', 'pistol-squat'],
-	'move-flow': ['pullups-max']
+	'move-pull': ['pullups-max']
 };
 
 /** Strength alternates two versions: odd plan weeks get A, even weeks B. */
@@ -247,8 +247,11 @@ export function generatePlan(input: PlanInput): {
 							? [['upper', freeWeekendOffset] as [StrengthType, number]]
 							: [])
 					];
-		// The mobility style uses the same days with other sessions.
+		// The mobility style uses the same days with other sessions, and keeps
+		// Tuesday until the taper: upper body doesn't tire the legs.
 		const style = input.prefs.strengthStyle ?? 'mobility';
+		if (style === 'mobility' && (t.phase === 'build' || t.phase === 'peak'))
+			strengthDays.unshift(['full-push', 1]);
 		for (const [slot, offset] of strengthDays) {
 			const type = typeInStyle(slot, t.phase, style);
 			const s = strengthSession(

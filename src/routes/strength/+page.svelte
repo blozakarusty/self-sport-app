@@ -59,7 +59,7 @@
 	<h2>Focus</h2>
 	<form method="POST" action="?/style" use:enhance={keep} class="inline">
 		<select name="style" value={data.style} aria-label="Session focus">
-			<option value="mobility">Mobility, core and balance</option>
+			<option value="mobility">Balance, mobility and upper body</option>
 			<option value="strength">Strength</option>
 		</select>
 		<button class="small">Save</button>
@@ -68,7 +68,7 @@
 	</form>
 	<p class="small muted">
 		{data.style === 'mobility'
-			? 'A few loaded sets stay in each session: they keep muscle and tendons strong while you run a lot.'
+			? 'Upper body on Tuesday and the free weekend day, balance and legs on Thursday, with core and mobility in every week.'
 			: 'Heavier lifting and kettlebell complexes, with little mobility work.'}
 		Your runs don't change.
 	</p>

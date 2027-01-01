@@ -316,6 +316,20 @@ export const EXERCISES: Record<string, ExerciseDef> = {
 		loadNote: 'each bell',
 		cue: 'Front squat, drive up and use the momentum to press overhead in one motion.'
 	},
+	'lateral-raise': {
+		key: 'lateral-raise',
+		name: 'Kettlebell lateral raise',
+		defaultKg: 8,
+		loadNote: 'each hand',
+		cue: 'Elbows bent, lead with the elbows, stop at shoulder height; no swinging. One arm at a time if 8 kg is too much.'
+	},
+	'kb-curl': {
+		key: 'kb-curl',
+		name: 'Kettlebell curl',
+		defaultKg: 12,
+		loadNote: 'per arm',
+		cue: 'Elbow stays at your side; lower for three seconds.'
+	},
 	'renegade-row': {
 		key: 'renegade-row',
 		name: 'Renegade row',
@@ -546,8 +560,10 @@ const FULL_PULL: [Template, Template] = [
 ];
 
 /**
- * Mobility focus: mobility, core and balance come first. A few loaded sets stay
- * in to keep muscle and tendons while running a lot (and eating less). Two
+ * Mobility focus: balance and light leg strength on Thursday, upper body on
+ * Tuesday and the free weekend day, each with some core or mobility. Upper body
+ * gets about 10 push and 10 pull sets a week: enough to keep (or slightly build)
+ * muscle while running a lot and eating less, without tiring the legs. Two
  * versions alternate week by week. Legs are only loaded on Thursday.
  */
 const mob = (key: string, sets: number, reps: string, workSec = 60, note?: string) =>
@@ -557,28 +573,31 @@ const bal = (key: string, sets: number, reps: string, workSec = 60) =>
 const core = (key: string, sets: number, reps: string, workSec = 50) =>
 	ex(key, sets, reps, 'core', 30, undefined, workSec);
 
-export type MoveType = 'move-core' | 'move-legs' | 'move-flow';
+/** Upper-body sets, done in push/pull pairs, so rests are short. */
+const up = (key: string, sets: number, reps: string, workSec: number, note?: string) =>
+	ex(key, sets, reps, 'hypertrophy', 45, note, workSec);
+
+export type MoveType = 'move-push' | 'move-legs' | 'move-pull';
 const MOVE: Record<MoveType, [Template, Template]> = {
-	'move-core': [
+	'move-push': [
 		[
-			mob('lunge-rotation', 2, '5 per side'),
-			mob('hip-90-90', 2, '8 per side'),
-			core('dead-bug', 3, '8 per side'),
-			core('side-plank', 3, '30 s per side', 70),
-			core('suitcase-carry', 3, '40 m per side', 70),
-			bal('sl-reach', 2, '5 per leg'),
-			ex('pushup', 2, 'max − 3', 'strength', 60),
-			mob('open-book', 2, '6 per side')
+			mob('lunge-rotation', 1, '5 per side'),
+			mob('open-book', 1, '6 per side'),
+			up('paralette-pushup', 3, '8–12', 40, 'Pair with the row: alternate sets.'),
+			up('kb-row', 4, '8–10', 60),
+			up('kb-press', 3, '6–8', 60),
+			ex('turkish-getup', 2, '1 per side', 'core', 45, 'Slow; own every position.', 75),
+			core('side-plank', 2, '30 s per side', 70)
 		],
 		[
-			mob('lunge-rotation', 2, '5 per side'),
-			ex('turkish-getup', 3, '1 per side', 'core', 45, 'Slow; own every position.', 75),
-			core('bird-dog', 3, '8 per side'),
-			core('hollow-hold', 3, '20–30 s'),
-			core('copenhagen', 2, '15–20 s per side'),
-			bal('sl-stand-closed', 2, '30 s per leg', 70),
-			ex('kb-press', 2, '6–8', 'strength', 75),
-			mob('open-book', 2, '6 per side')
+			mob('lunge-rotation', 1, '5 per side'),
+			mob('open-book', 1, '6 per side'),
+			up('kb-floor-press', 3, '8–10', 45, 'Pair with the row: alternate sets.'),
+			up('kb-row', 3, '8–10', 60),
+			up('kb-press', 3, '6–8', 60),
+			up('renegade-row', 2, '6 per arm', 50),
+			core('suitcase-carry', 2, '40 m per side', 70),
+			core('dead-bug', 2, '8 per side')
 		]
 	],
 	'move-legs': [
@@ -603,25 +622,25 @@ const MOVE: Record<MoveType, [Template, Template]> = {
 			mob('couch-stretch', 2, '45 s per side', 95)
 		]
 	],
-	'move-flow': [
+	'move-pull': [
 		[
-			mob('lunge-rotation', 2, '5 per side'),
+			ex('pullup', 3, 'max − 1', 'strength', 90, 'Stop one rep short of failure.'),
+			up('paralette-dip', 3, '6–10', 40, 'Pair with the row: alternate sets.'),
+			up('kb-row', 3, '8–10', 60),
+			up('lateral-raise', 2, '8–12', 40, 'Pair with the curls.'),
+			up('kb-curl', 2, '8–12', 60),
 			mob('hip-90-90', 2, '8 per side'),
-			mob('deep-squat-hold', 2, '45 s', 45),
-			ex('pullup-negative', 3, '3', 'strength', 90, '5-second lowering on every rep.'),
-			bal('sl-stand-closed', 3, '30 s per leg', 70),
-			core('dead-bug', 3, '8 per side'),
-			mob('open-book', 2, '6 per side'),
+			mob('open-book', 1, '6 per side'),
 			mob('couch-stretch', 2, '45 s per side', 95)
 		],
 		[
-			mob('ankle-rock', 2, '10 per side'),
-			mob('open-book', 2, '6 per side'),
-			ex('kb-windmill', 2, '5 per side', 'mobility', 45, undefined, 60),
-			ex('kb-row', 3, '8–10', 'strength', 60, undefined, 60),
-			bal('sl-reach', 3, '5 per leg'),
-			core('side-plank', 3, '30 s per side', 70),
-			ex('dead-hang', 2, 'max', 'mobility', 45),
+			ex('pullup-negative', 3, '3', 'strength', 90, '5-second lowering on every rep.'),
+			up('paralette-pushup', 3, '8–12', 40, 'Pair with the row: alternate sets.'),
+			up('kb-row', 3, '8–10', 60),
+			up('lateral-raise', 2, '8–12', 40, 'Pair with the curls.'),
+			up('kb-curl', 2, '8–12', 60),
+			mob('lunge-rotation', 2, '5 per side'),
+			mob('deep-squat-hold', 2, '45 s', 45),
 			mob('couch-stretch', 2, '45 s per side', 95)
 		]
 	]
@@ -634,20 +653,23 @@ type LiftType = 'legs' | 'upper' | 'full-legs' | 'full-push' | 'full-pull';
 export type StrengthType = LiftType | MoveType;
 
 const TO_MOVE: Record<LiftType, MoveType> = {
-	'full-push': 'move-core',
+	'full-push': 'move-push',
 	'full-legs': 'move-legs',
 	legs: 'move-legs',
-	'full-pull': 'move-flow',
-	upper: 'move-flow'
+	'full-pull': 'move-pull',
+	upper: 'move-pull'
 };
+/** Earlier mobility sessions, still found in existing plans. */
+const RETIRED: Record<string, MoveType> = { 'move-core': 'move-push', 'move-flow': 'move-pull' };
 
 /** The session type that fills the same day of the week in the other style. */
-export function typeInStyle(type: string, phase: PhaseName, style: StrengthStyle): StrengthType {
+export function typeInStyle(stored: string, phase: PhaseName, style: StrengthStyle): StrengthType {
+	const type = RETIRED[stored] ?? stored;
 	if (style === 'mobility') return TO_MOVE[type as LiftType] ?? (type as StrengthType);
 	const base = phase === 'base';
-	if (type === 'move-core') return 'full-push';
+	if (type === 'move-push') return 'full-push';
 	if (type === 'move-legs') return base ? 'full-legs' : 'legs';
-	if (type === 'move-flow') return base ? 'full-pull' : 'upper';
+	if (type === 'move-pull') return base ? 'full-pull' : 'upper';
 	return type as StrengthType;
 }
 /** Session types that load the legs heavily (kept ≥ 48 h before key runs). */
@@ -694,17 +716,17 @@ export function strengthSession(
 	variant = 0
 ): { title: string; details: StrengthDetails } | null {
 	if (type in MOVE) {
-		// like the lifting plan: legs stop at the taper
-		if (phase === 'taper' && type !== 'move-flow') return null;
+		// like the lifting plan: only the weekend session is left in the taper
+		if (phase === 'taper' && type !== 'move-pull') return null;
 		const late = phase === 'peak' || phase === 'taper';
 		const v = MOVE[type as MoveType][variant % 2].map((e) =>
-			late ? { ...e, sets: Math.max(1, e.sets - 1) } : e
+			late ? { ...e, sets: Math.ceil(e.sets / 2) } : e
 		);
 		const exercises = withWeights(v, weights, recovery);
 		const label = {
-			'move-core': 'Core and mobility',
+			'move-push': 'Upper body and core',
 			'move-legs': 'Balance and leg strength',
-			'move-flow': 'Mobility and balance'
+			'move-pull': 'Upper body and mobility'
 		}[type as MoveType];
 		return {
 			title: `${label}${recovery ? ' (light week)' : ''}`,

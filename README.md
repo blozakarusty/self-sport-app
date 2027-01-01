@@ -13,8 +13,8 @@ and will build adaptive running + strength plans. Design: [docs/ARCHITECTURE.md]
 - **Plan:** a week-by-week plan to race day inside the macro phases. Runs follow progression ladders
   (strides and fartlek → threshold and intervals → goal-pace work; long runs with goal-pace finishes),
   paces come from your current fitness; goal-pace work starts at your current race pace and moves to goal
-  pace as you get fitter. Strength: mobility, core and balance first with a few loaded
-  sets, or strength first (choose on Strength),
+  pace as you get fitter. Strength: upper body twice a week with balance, core and mobility,
+  or strength first (choose on Strength),
   with sets × rep ranges, your kettlebells and a focus tag per exercise; grease-the-groove pull-ups on
   weekdays. Strava activities are matched to sessions; move or skip sessions with rule warnings; season
   overview of planned vs actual km

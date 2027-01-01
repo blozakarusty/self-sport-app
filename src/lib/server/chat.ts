@@ -44,7 +44,7 @@ You give training guidance, not medical advice. For pain, illness or injury, sug
 
 const STRENGTH_STYLE = {
 	mobility:
-		'Their sessions next to running put mobility, core and balance first, with only a few loaded sets to keep muscle: core and mobility on Tuesday (base phase only), balance and leg strength on Thursday, mobility and balance on the free weekend day. They chose this over pure strength; they can switch back on the Strength page.',
+		'Their sessions next to running: upper body and core on Tuesday (until the taper), balance and light leg strength on Thursday, upper body and mobility on the free weekend day. About 10 push and 10 pull sets a week, half that in the peak phase. They want balance and mobility first but also care about upper-body looks and keeping muscle while losing weight. They can switch to heavier lifting on the Strength page.',
 	strength:
 		'Their sessions next to running put strength first. Base phase: three 45-minute full-body sessions on Tuesday (push focus, light legs), Thursday (heavy legs) and the free weekend day (pull focus, light legs). Later phases: legs on Thursday and upper body on the free weekend day.'
 };
